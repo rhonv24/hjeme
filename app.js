@@ -1,0 +1,348 @@
+/* Hjem — family app. Data: Supabase (auth, Postgres, storage, realtime). Weather: open-meteo. */
+(() => {
+const C = window.HJEM_CONFIG || {};
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const H8 = 8 * 3600e3, pad = n => String(n).padStart(2, '0');
+const dkey = d => { d = new Date(d); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const tkey = () => dkey(new Date());
+const addDays = (k, n) => { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + n); return dkey(d); };
+const fmtD = (k, o) => new Date(k + 'T12:00').toLocaleDateString('en-GB', o || {weekday:'short', day:'numeric', month:'short'});
+const hm = s => (s || '').slice(11, 16);
+const PREFS = ['Quick (≤30 min)', 'Kid-approved', 'Vegetarian', 'Fish', 'Cosy', 'Budget', 'One-pot'];
+const COLORS = ['#0f7a6c', '#2f6fb5', '#a2563c', '#6b5b95', '#8a6d1f', '#3d7a3a', '#9b3f63'];
+const S = {events:[], rem:[], msgs:[], stories:[], meals:[], cmsBy:{}, likesBy:{}, invites:[], family:[], weather:null, ps:{}, meId:null, email:'',
+  tab:'today', sel:tkey(), month:tkey().slice(0, 7), prefs:new Set(['Kid-approved']), ideas:[], busy:false, view:null, openIdea:-1};
+const urls = {};
+const store = {get(k, d){try{return JSON.parse(localStorage.getItem(k)) ?? d}catch(e){return d}}, set(k, v){try{localStorage.setItem(k, JSON.stringify(v))}catch(e){}}};
+const seen = new Set(store.get('hjem.seen', [])), rung = new Set(store.get('hjem.rung', []));
+let lastRead = store.get('hjem.read', 0);
+
+function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2800); }
+const nm = id => (S.ps[id] && S.ps[id].name) || 'Someone';
+const first = id => nm(id).split(' ')[0];
+function colorOf(id){ const p = S.ps[id]; if (p && p.color) return p.color; let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
+function avi(id, sz){ const ini = nm(id).split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
+  return `<span class="av ini" style="width:${sz}px;height:${sz}px;background:${esc(colorOf(id))};font-size:${Math.round(sz * .4)}px">${esc(ini)}</span>`; }
+
+/* ---------- Supabase ---------- */
+if (!C.supabaseUrl || /YOUR-/.test(C.supabaseUrl) || !window.supabase) { gate('setup'); return; }
+const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:false}});
+const q = async p => { const {data, error} = await p; if (error) throw error; return data; };
+
+async function w(fn, ok){ try { await fn(); if (ok) toast(ok); return true; }
+  catch (e) { toast('Couldn’t save — ' + ((e && e.message) || 'try again')); return false; } }
+
+const T = {
+  events: async () => { S.events = (await q(sb.from('events').select('*').order('start_at').limit(600))).map(e => ({id:e.id, title:e.title, day:e.day, start:e.start_at, end:e.end_at || '', allDay:e.all_day, note:e.note || '', source:e.source, by:e.created_by})); },
+  reminders: async () => { S.rem = (await q(sb.from('reminders').select('*').order('due').limit(300))).map(r => ({id:r.id, text:r.text, day:r.day, due:r.due, done:r.done, by:r.created_by})); },
+  messages: async () => { S.msgs = (await q(sb.from('messages').select('*').order('created_at', {ascending:false}).limit(200))).map(m => ({id:m.id, text:m.body, recipe:m.recipe || null, by:m.created_by, at:Date.parse(m.created_at)})).reverse(); },
+  stories: async () => {
+    S.stories = (await q(sb.from('stories').select('*').gt('expires_at', new Date().toISOString()).order('created_at', {ascending:false}).limit(100)))
+      .map(s => ({id:s.id, path:s.path, caption:s.caption || '', by:s.created_by, at:Date.parse(s.created_at), expiresAt:Date.parse(s.expires_at)}));
+    const need = S.stories.map(s => s.path).filter(p => !urls[p]);
+    if (need.length) { const r = await q(sb.storage.from('snaps').createSignedUrls(need, 9 * 3600)); r.forEach(x => { if (x.signedUrl) urls[x.path] = x.signedUrl; }); }
+    await T.story_comments(); await T.story_likes();
+  },
+  story_likes: async () => { const ids = S.stories.map(s => s.id); S.likesBy = {}; if (!ids.length) return;
+    (await q(sb.from('story_likes').select('story_id,user_id').in('story_id', ids))).forEach(l => { (S.likesBy[l.story_id] ||= []).push(l.user_id); }); },
+  event_invites: async () => { S.invites = await q(sb.from('event_invites').select('event_id,user_id,status,invited_by')); },
+  story_comments: async () => { const ids = S.stories.map(s => s.id); S.cmsBy = {}; if (!ids.length) return;
+    (await q(sb.from('story_comments').select('*').in('story_id', ids).order('created_at'))).forEach(c => { (S.cmsBy[c.story_id] ||= []).push({id:c.id, text:c.body, by:c.created_by}); }); },
+  meals: async () => { S.meals = (await q(sb.from('meals').select('*').order('day', {ascending:false}).limit(60))).map(m => ({id:m.id, title:m.title, minutes:m.minutes, day:m.day, by:m.created_by})); },
+  profiles: async () => { S.ps = {}; (await q(sb.from('profiles').select('*'))).forEach(p => S.ps[p.id] = p); },
+  family: async () => { S.family = (await q(sb.from('family').select('email').order('added_at'))).map(f => f.email); }
+};
+async function load(t){ try { await T[t](); } catch (e) { console.warn(t, e); } schedule(); }
+async function loadAll(){ await Promise.all(Object.keys(T).map(t => T[t]().catch(e => console.warn(t, e)))); schedule(); }
+const timers = {};
+function soon(t){ clearTimeout(timers[t]); timers[t] = setTimeout(() => load(t === 'story_comments' ? 'story_comments' : t), 250); }
+
+/* ---------- gate: sign-in, family check, name ---------- */
+function gate(kind, extra){
+  const g = $('#gate'); g.hidden = false;
+  const box = h => { $('#gateBox').innerHTML = `<div class="logo big">hjem<b></b></div>` + h; };
+  if (kind === 'setup') return box(`<p>Almost there — add your Supabase project URL and key to <b>config.js</b>, then reload.</p>`);
+  if (kind === 'error') return box(`<p>Something went wrong: ${esc(extra)}</p><button class="btn" onclick="location.reload()">Try again</button>`);
+  if (kind === 'email') { const up = extra === 'signup';
+    box(`<p class="mute">${up ? 'Create your Hjem account.' : 'Sign in to Hjem.'}</p><form class="form" id="gF">
+      <input type="email" name="e" required autocomplete="email" placeholder="you@example.com" value="${esc(store.get('hjem.email', ''))}">
+      <input type="password" name="p" required minlength="8" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${up ? 'Choose a password (8+ characters)' : 'Password'}">
+      <button class="btn">${up ? 'Create account' : 'Sign in'}</button>
+      <button type="button" class="btn ghost" id="gSw">${up ? 'I already have an account' : 'New here? Create an account'}</button></form>
+      ${up ? '' : '<p class="mute small">Forgot your password? Ask whoever set up Hjem to reset it.</p>'}`);
+    $('#gSw').onclick = () => gate('email', up ? 'signin' : 'signup');
+    $('#gF').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target), em = String(f.get('e')).trim().toLowerCase(), pw = String(f.get('p'));
+      const b = e.target.querySelector('.btn'); b.disabled = true; b.textContent = up ? 'Creating…' : 'Signing in…'; store.set('hjem.email', em);
+      const {data, error} = up ? await sb.auth.signUp({email:em, password:pw}) : await sb.auth.signInWithPassword({email:em, password:pw});
+      if (error) { b.disabled = false; b.textContent = up ? 'Create account' : 'Sign in';
+        toast(/invalid login/i.test(error.message) ? 'Wrong email or password' : /already registered/i.test(error.message) ? 'That email already has an account — sign in instead' : error.message); return; }
+      if (!data.session) { box(`<p>Your account was created, but Supabase is waiting for an email confirmation. Turn off <b>Confirm email</b> in Supabase (Authentication → Sign In / Providers → Email), then sign in.</p><button class="btn" onclick="location.reload()">Back to sign in</button>`); return; }
+      enter(data.session); }; return; }
+  if (kind === 'notfamily') { box(`<p>You’re signed in as <b>${esc(S.email)}</b>, but this email isn’t on the family list yet. Ask someone in the family to add it under their profile, then try again.</p><button class="btn" onclick="location.reload()">Try again</button><button class="btn ghost" id="gOut">Sign out</button>`);
+    $('#gOut').onclick = () => sb.auth.signOut().then(() => location.reload()); return; }
+  if (kind === 'name') { box(`<p class="mute">What should the family call you?</p><form class="form" id="gF"><input name="n" required maxlength="40" placeholder="Your first name"><button class="btn">Continue</button></form>`);
+    $('#gF').onsubmit = async e => { e.preventDefault(); const n = new FormData(e.target).get('n').trim();
+      if (await w(() => q(sb.from('profiles').upsert({id:S.meId, name:n, color:colorOf(S.meId)})))) { await load('profiles'); start(); } }; }
+}
+
+let started = false;
+async function enter(session){
+  S.meId = session.user.id; S.email = session.user.email || '';
+  let ok; try { ok = await q(sb.rpc('is_family')); } catch (e) { return gate('error', e.message); }
+  if (!ok) { try { ok = await q(sb.rpc('claim_family')); } catch (e) { ok = false; } } // first person in starts the family
+  if (!ok) return gate('notfamily');
+  await loadAll();
+  if (!S.ps[S.meId] || !S.ps[S.meId].name) return gate('name');
+  start();
+}
+function start(){
+  $('#gate').hidden = true; if (started) return; started = true;
+  const ch = sb.channel('hjem');
+  ['events', 'reminders', 'messages', 'stories', 'story_comments', 'story_likes', 'event_invites', 'meals', 'profiles', 'family'].forEach(t => ch.on('postgres_changes', {event:'*', schema:'public', table:t}, () => soon(t)));
+  ch.subscribe();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadAll(); weather(); } });
+  setInterval(tick, 30000); setTimeout(tick, 2000); setInterval(weather, 30 * 60e3); weather();
+  go(location.hash.slice(1) || 'today');
+}
+
+/* ---------- weather (open-meteo, no key) ---------- */
+const WK = c => c <= 1 ? 'sun' : c === 2 ? 'partly' : c === 3 ? 'cloud' : c <= 48 ? 'fog' : (c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow' : c >= 95 ? 'storm' : 'rain';
+const WT = c => ({0:'Clear', 1:'Mostly clear', 2:'Partly cloudy', 3:'Overcast', 45:'Fog', 48:'Icy fog', 51:'Light drizzle', 53:'Drizzle', 55:'Heavy drizzle', 56:'Freezing drizzle', 57:'Freezing drizzle', 61:'Light rain', 63:'Rain', 65:'Heavy rain', 66:'Freezing rain', 67:'Freezing rain', 71:'Light snow', 73:'Snow', 75:'Heavy snow', 77:'Snow grains', 80:'Rain showers', 81:'Rain showers', 82:'Heavy showers', 85:'Snow showers', 86:'Heavy snow showers', 95:'Thunderstorm', 96:'Thunderstorm', 99:'Thunderstorm'})[c] || '';
+async function weather(){
+  const lat = C.lat ?? 59.9139, lon = C.lon ?? 10.7522;
+  try { const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5`);
+    const j = await r.json(); const d = j.daily;
+    S.weather = {place:C.place || 'Oslo', updatedAt:new Date().toISOString(), now:{t:j.current.temperature_2m, kind:WK(j.current.weather_code), text:WT(j.current.weather_code)},
+      days:d.time.map((t, i) => ({date:t, hi:d.temperature_2m_max[i], lo:d.temperature_2m_min[i], kind:WK(d.weather_code[i])}))};
+    schedule(); } catch (e) { console.warn('weather', e); }
+}
+function wxIcon(k){ const sun = '<circle cx="24" cy="24" r="9" fill="#f5b83d"/>', cl = (x, y, c) => `<path d="M${x} ${y}a8 8 0 0 1 15.5-2.5A6.5 6.5 0 1 1 ${x + 20} ${y + 12}H${x + 2}a6 6 0 0 1-2-11.6z" fill="${c || '#e6edf1'}" stroke="#8a9ba6" stroke-width="1.2"/>`;
+  const m = {sun, partly:'<circle cx="18" cy="17" r="8" fill="#f5b83d"/>' + cl(14, 22), cloud:cl(10, 18, '#c9d6df') + cl(16, 24), fog:cl(10, 14, '#c9d6df') + '<path d="M8 38h32M12 43h24" stroke="#8a9ba6" stroke-width="3" stroke-linecap="round"/>',
+    rain:cl(10, 14, '#b9c8d3') + '<path d="M16 36l-2 6M24 36l-2 6M32 36l-2 6" stroke="#2f6fb5" stroke-width="3" stroke-linecap="round"/>',
+    snow:cl(10, 14, '#e6edf1') + '<g fill="#fff" stroke="#8a9ba6" stroke-width="1"><circle cx="16" cy="39" r="2.6"/><circle cx="25" cy="42" r="2.6"/><circle cx="33" cy="38" r="2.6"/></g>',
+    storm:cl(10, 14, '#9aa9b5') + '<path d="M24 32l-5 8h5l-3 7 8-10h-5l3-5z" fill="#f5b83d"/>'};
+  return `<svg viewBox="0 0 48 48" class="ic">${m[k] || m.cloud}</svg>`; }
+
+/* ---------- rendering ---------- */
+let rq = 0;
+function schedule(){ if (rq) return; rq = requestAnimationFrame(() => { rq = 0; if (started) renderAll(); }); }
+function renderAll(){ header(); stories(); today(); plan(); chat(); dinner(); if (S.view) viewer(); }
+
+function header(){ const d = new Date();
+  $('#hd').innerHTML = `${esc(d.toLocaleDateString('en-GB', {weekday:'long'}))}<br><b style="color:var(--ink)">${esc(d.toLocaleDateString('en-GB', {day:'numeric', month:'long'}))}</b>`;
+  $('#meAv').innerHTML = `<button data-act="settings" aria-label="Your profile">${avi(S.meId, 38)}</button>`;
+  const h = d.getHours(), g = h < 5 ? 'Good night' : h < 11 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  $('#greet').textContent = `${g}, ${first(S.meId)}`; }
+
+const live = () => { const n = Date.now(); return S.stories.filter(s => s.expiresAt > n); };
+function groups(){ const g = new Map(); live().sort((a, b) => a.at - b.at).forEach(s => { if (!g.has(s.by)) g.set(s.by, []); g.get(s.by).push(s); });
+  return [...g.entries()].sort((a, b) => (b[0] === S.meId) - (a[0] === S.meId) || b[1][b[1].length - 1].at - a[1][a[1].length - 1].at); }
+const src = s => urls[s.path] || '';
+function stories(){ const gs = groups();
+  $('#stories').innerHTML = `<button class="st add" data-act="snap"><span class="ring"><span class="in" style="font-size:30px;font-weight:300">+</span></span><span class="sn">Add</span></button>` +
+    gs.map(([by, l]) => { const top = l[l.length - 1]; const all = l.every(s => seen.has(s.id));
+      return `<button class="st ${all ? 'seen' : ''}" data-story="${esc(by)}"><span class="ring"><img src="${esc(src(top))}" alt=""></span><span class="sn">${esc(by === S.meId ? 'You' : first(by))}</span></button>`; }).join('') +
+    (gs.length ? '' : `<div class="mute small" style="align-self:center;padding-left:4px;max-width:200px">Snaps vanish 8 hours after they're posted.</div>`); }
+
+function evRow(e, showDay){ const t = e.allDay ? 'All day' : hm(e.start); const end = !e.allDay && e.end ? hm(e.end) : '';
+  return `<button class="item glass" data-ev="${esc(e.id)}"><span class="time">${esc(t)}${showDay ? `<small>${esc(fmtD(e.day, {weekday:'short', day:'numeric'}))}</small>` : end ? `<small>${esc(end)}</small>` : ''}</span><span class="grow"><span class="ttl">${esc(e.title)}</span>${e.note ? `<br><span class="mute small">${esc(e.note)}</span>` : ''}</span>${invitesFor(e.id).some(x => x.user_id === S.meId && x.status === 'going') ? '<span class="tag st-going">Going</span>' : invitesFor(e.id).length ? `<span class="tag">${invitesFor(e.id).length + 1} people</span>` : ''}${e.source === 'ios' ? '<span class="tag">iPhone</span>' : ''}</button>`; }
+function remRow(r){ return `<div class="item glass ${r.done ? 'done' : ''}"><button class="chk ${r.done ? 'done' : ''}" data-rem="${esc(r.id)}" aria-label="Mark done"></button><span class="grow"><span class="ttl">${esc(r.text)}</span><br><span class="mute small">${esc(r.due ? fmtD(r.day) + ' · ' + hm(r.due) : 'No time set')}${r.by && r.by !== S.meId ? ' · from ' + esc(first(r.by)) : ''}</span></span><button class="x" data-delrem="${esc(r.id)}" aria-label="Delete">&#x2715;</button></div>`; }
+const fork = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--coral)" stroke-width="2" stroke-linecap="round"><path d="M7 3v7M5 3v4.5a2 2 0 0 0 4 0V3M7 10v11M17 21V3c-2.2 1.5-3 4.5-3 8h3"/></svg>';
+
+function today(){ const wx = S.weather;
+  $('#wx').innerHTML = wx ? `<div class="card glass wx"><div><div class="t">${esc(Math.round(wx.now.t))}°</div><div class="ttl" style="font-size:18px">${esc(wx.now.text)}</div><div class="mute small">${esc(wx.place)}</div></div>${wxIcon(wx.now.kind)}
+    <div class="days">${wx.days.slice(0, 5).map(d => `<div class="day"><b>${esc(d.date === tkey() ? 'Today' : fmtD(d.date, {weekday:'short'}))}</b>${wxIcon(d.kind)}${esc(Math.round(d.hi))}° <span class="mute">${esc(Math.round(d.lo))}°</span></div>`).join('')}</div></div>`
+    : `<div class="card glass wx"><div><div class="ttl">Weather</div><div class="mute small">Loading the forecast…</div></div>${wxIcon('partly')}</div>`;
+  const n = new Date(), now = dkey(n), nowS = now + 'T' + pad(n.getHours()) + ':' + pad(n.getMinutes());
+  const up = S.events.filter(e => e.day > now || (e.day === now && (e.allDay || (e.end || e.start) >= nowS))).slice(0, 4);
+  $('#nextUp').innerHTML = up.length ? up.map(e => evRow(e, true)).join('') : `<div class="empty glass">Nothing coming up. <button class="lk" data-act="newEv">Add an event</button></div>`;
+  const pend = myPending(); $('#invites').hidden = !pend.length;
+  $('#invList').innerHTML = pend.map(e => `<div class="item glass"><button class="grow" data-ev="${esc(e.id)}" style="text-align:left"><span class="ttl">${esc(e.title)}</span><br><span class="mute small">${esc(fmtD(e.day, {weekday:'short', day:'numeric', month:'short'}))} · ${esc(e.allDay ? 'All day' : hm(e.start))} · from ${esc(first(e.by))}</span></button><button class="btn sm" data-rsvp="${esc(e.id)}|going">Going</button><button class="btn ghost sm" data-rsvp="${esc(e.id)}|no">No</button></div>`).join('');
+  const open = S.rem.filter(r => !r.done).slice(0, 4);
+  $('#remToday').innerHTML = open.length ? open.map(remRow).join('') : `<div class="empty glass">All clear — no open reminders.</div>`;
+  const m = S.meals.find(x => x.day === now);
+  $('#tonight').innerHTML = m ? `<div class="item glass"><span class="time">${fork}</span><span class="grow"><span class="ttl" style="font-size:18px">${esc(m.title)}</span>${m.minutes ? `<br><span class="mute small">${esc(m.minutes)} min</span>` : ''}</span></div>`
+    : `<div class="empty glass">Nothing planned yet. <button class="lk" data-go="dinner">Get ideas</button></div>`; }
+
+function plan(){ const [y, mo] = S.month.split('-').map(Number); const f = new Date(y, mo - 1, 1); const off = (f.getDay() + 6) % 7; const start = new Date(y, mo - 1, 1 - off);
+  $('#monL').textContent = f.toLocaleDateString('en-GB', {month:'long', year:'numeric'});
+  const evD = new Set(S.events.map(e => e.day)), reD = new Set(S.rem.filter(r => !r.done).map(r => r.day));
+  let h = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="wd">${d}</div>`).join('');
+  for (let i = 0; i < 42; i++) { const d = new Date(start); d.setDate(start.getDate() + i); const k = dkey(d); if (i >= 35 && d.getMonth() !== mo - 1) break;
+    h += `<button class="cell ${d.getMonth() !== mo - 1 ? 'out' : ''} ${k === tkey() ? 'today' : ''} ${k === S.sel ? 'sel' : ''}" data-day="${k}">${d.getDate()}<span class="dots">${evD.has(k) ? '<i></i>' : ''}${reD.has(k) ? '<i class="r"></i>' : ''}</span></button>`; }
+  $('#grid').innerHTML = h; $('#selL').textContent = S.sel === tkey() ? 'Today' : fmtD(S.sel, {weekday:'long', day:'numeric', month:'long'});
+  const ev = S.events.filter(e => e.day === S.sel), rm = S.rem.filter(r => r.day === S.sel);
+  $('#agenda').innerHTML = (ev.map(e => evRow(e)).join('') + rm.map(remRow).join('')) || `<div class="empty glass">A free day.</div>`;
+  const all = S.rem.filter(r => !r.done); $('#remAll').innerHTML = all.length ? all.map(remRow).join('') : `<div class="empty glass">No open reminders.</div>`; }
+
+function chat(){ let h = '', lastD = ''; const ms = S.msgs;
+  if (!ms.length) h = `<div class="empty glass">Say hei to the family — messages show here for everyone.</div>`;
+  ms.forEach((m, i) => { const d = dkey(m.at); if (d !== lastD) { h += `<div class="dsep">${esc(d === tkey() ? 'Today' : fmtD(d, {weekday:'long', day:'numeric', month:'short'}))}</div>`; lastD = d; }
+    const me = m.by === S.meId, prev = ms[i - 1], cont = prev && prev.by === m.by && m.at - prev.at < 300000 && dkey(prev.at) === d;
+    h += `<div class="msg ${me ? 'me' : ''}" style="${cont ? '' : 'margin-top:6px'}">${me ? '' : (cont ? '<span style="width:30px;flex:none"></span>' : avi(m.by, 30))}<div>${!me && !cont ? `<div class="who">${esc(first(m.by))}</div>` : ''}${m.recipe ? recipeBub(m, i) : `<div class="bub">${esc(m.text)}</div>`}</div><span class="tm">${esc(new Date(m.at).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'}))}</span></div>`; });
+  const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 120; $('#chat').innerHTML = h;
+  if (S.tab === 'chat') { if (atEnd || (chat.n !== ms.length && ms.length && ms[ms.length - 1].by === S.meId)) scrollTo(0, document.body.scrollHeight); markRead(); }
+  chat.n = ms.length;
+  const unread = ms.filter(m => m.at > lastRead && m.by !== S.meId).length; const b = $('#badge'); b.hidden = !unread || S.tab === 'chat'; b.textContent = unread > 9 ? '9+' : unread;
+  const pb = $('#pbadge'), pn = myPending().length; pb.hidden = !pn; pb.textContent = pn; }
+function recipeBub(m, i){ const r = m.recipe; return `<button class="bub rcp" data-rmsg="${i}"><span class="rk">Recipe</span><b>${esc(r.title)}</b><span class="small">${esc(r.minutes || '')} min${r.why ? ' · ' + esc(r.why) : ''}</span><span class="rl">See recipe</span></button>`; }
+function recipeText(d){ const NL = String.fromCharCode(10); return d.title + ' (' + d.minutes + ' min)' + NL + NL + 'Ingredients:' + NL + (d.ingredients || []).map(x => '• ' + x).join(NL) + NL + NL + 'Steps:' + NL + (d.steps || []).map((x, i) => (i + 1) + '. ' + x).join(NL); }
+function recipeSheet(d){ sheet(`<h3>${esc(d.title)}</h3><p class="mute" style="margin:-6px 0 12px">${esc(d.minutes)} min${d.why ? ' · ' + esc(d.why) : ''}</p>
+  <div class="ing">${(d.ingredients || []).map(x => `<span>${esc(x)}</span>`).join('')}</div><ol class="steps">${(d.steps || []).map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+  <div class="row2"><select id="rsDay" aria-label="Day">${dayOpts(tkey())}</select><button class="btn" id="rsPlan">Plan it</button><button class="btn ghost" id="rsShare">Share</button></div>`, b => {
+  $('#rsPlan', b).onclick = async () => { const day = $('#rsDay').value; if (await planMeal(d, day)) closeSheet(); };
+  $('#rsShare', b).onclick = () => shareOut(d); }); }
+async function planMeal(d, day){ const ok = await w(() => q(sb.from('meals').upsert({day, title:d.title, minutes:d.minutes}, {onConflict:'day'})), 'Planned for ' + (day === tkey() ? 'tonight' : fmtD(day, {weekday:'long'}))); if (ok) load('meals'); return ok; }
+async function sendRecipe(d){ const recipe = {title:d.title, minutes:d.minutes, why:d.why, ingredients:(d.ingredients || []).slice(0, 15), steps:(d.steps || []).slice(0, 10)};
+  if (await w(() => q(sb.from('messages').insert({body:'Recipe: ' + d.title, recipe})), 'Sent to the family chat')) load('messages'); }
+async function shareOut(d){ const text = recipeText(d); try { if (navigator.share) { await navigator.share({title:d.title, text}); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Recipe copied'); } catch (e) { toast('Couldn’t share from here'); } }
+function markRead(){ const l = S.msgs[S.msgs.length - 1]; if (l && l.at > lastRead) { lastRead = l.at; store.set('hjem.read', lastRead); } }
+
+function dayOpts(sel){ let o = ''; for (let i = 0; i < 7; i++) { const k = addDays(tkey(), i); o += `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(i === 0 ? 'Tonight' : fmtD(k, {weekday:'long'}))}</option>`; } return o; }
+function dinner(){ let h = ''; for (let i = 0; i < 7; i++) { const k = addDays(tkey(), i); const m = S.meals.find(x => x.day === k);
+    h += `<div class="item glass"><span class="time" style="min-width:64px;font-size:16px">${esc(i === 0 ? 'Tonight' : fmtD(k, {weekday:'short'}))}<small>${esc(fmtD(k, {day:'numeric', month:'short'}))}</small></span><span class="grow">${m ? `<span class="ttl">${esc(m.title)}</span>` : '<span class="mute">Nothing planned</span>'}</span>${m ? `<button class="x" data-delmeal="${esc(m.id)}" aria-label="Remove">&#x2715;</button>` : ''}</div>`; }
+  $('#week').innerHTML = h; $('#prefs').innerHTML = PREFS.map(p => `<button class="chip ${S.prefs.has(p) ? 'on' : ''}" data-pref="${esc(p)}">${esc(p)}</button>`).join('');
+  const b = $('#ideaBtn'); b.disabled = S.busy; b.innerHTML = S.busy ? '<span class="spin"></span> Thinking…' : (S.ideas.length ? 'Suggest 4 more' : 'Suggest 4 dinners');
+  $('#ideas').innerHTML = S.ideas.map((d, i) => `<div class="idea glass"><h3>${esc(d.title)}</h3><div class="mute small">${esc(d.minutes)} min · ${esc(d.why)}</div><div class="ing">${(d.ingredients || []).slice(0, 10).map(x => `<span>${esc(x)}</span>`).join('')}</div>
+    ${S.openIdea === i ? `<ol>${(d.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}<div class="row2"><button class="btn ghost sm" data-idea="${i}">${S.openIdea === i ? 'Hide steps' : 'How to make it'}</button><button class="btn ghost sm" data-send="${i}">Send to chat</button><button class="btn ghost sm" data-share="${i}">Share</button></div>
+    <div class="row2"><select id="ds${i}" aria-label="Day">${dayOpts(tkey())}</select><button class="btn sm" data-plan="${i}">Plan it</button></div></div>`).join(''); }
+
+/* ---------- story viewer ---------- */
+function openStories(by){ const flat = groups().flatMap(g => g[1]); const i = flat.findIndex(s => s.by === by && !seen.has(s.id)); const j = i >= 0 ? i : flat.findIndex(s => s.by === by); if (j < 0) return;
+  S.view = {list:flat.map(s => s.id), i:j}; markSeen(); viewer(); $('#view').classList.add('on'); }
+const curStory = () => S.view ? S.stories.find(s => s.id === S.view.list[S.view.i]) : null;
+function markSeen(){ const s = curStory(); if (s) { seen.add(s.id); store.set('hjem.seen', [...seen].slice(-300)); } }
+function viewer(){ const s = curStory(); if (!s || s.expiresAt <= Date.now()) { closeView(); return; }
+  const left = Math.max(0, s.expiresAt - Date.now()), hl = left >= 3600e3 ? Math.floor(left / 3600e3) + 'h left' : Math.ceil(left / 60000) + 'm left';
+  const v = $('#view'), keep = v.querySelector('#cIn'), draft = keep ? keep.value : '', focus = document.activeElement === keep; const cms = S.cmsBy[s.id] || [];
+  v.innerHTML = `<img class="ph" src="${esc(src(s))}" alt="${esc(s.caption || 'Family photo')}"><div class="vtop"><div class="segs">${S.view.list.map((_, i) => `<i class="${i <= S.view.i ? 'on' : ''}"></i>`).join('')}</div>
+  <div class="vhd">${avi(s.by, 34)}<span class="grow">${esc(s.by === S.meId ? 'You' : first(s.by))} <span class="left">· ${esc(hl)}</span></span>${s.by === S.meId ? '<button class="x" data-act="delStory" aria-label="Delete now"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>' : ''}<button class="x" data-act="closeView" aria-label="Close" style="font-size:20px">&#x2715;</button></div></div>
+  <button class="zone l" data-act="prevS" aria-label="Previous"></button><button class="zone r" data-act="nextS" aria-label="Next"></button>
+  <div class="vbot">${s.caption ? `<div class="cap">${esc(s.caption)}</div>` : ''}${likeBar(s)}<div class="cms">${cms.map(c => `<div class="cm">${avi(c.by, 24)}<span><b>${esc(c.by === S.meId ? 'You' : first(c.by))}</b> ${esc(c.text)}</span></div>`).join('')}</div>
+  <form id="cForm"><input id="cIn" placeholder="Comment…" maxlength="300" autocomplete="off"><button class="send" aria-label="Send comment"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form></div>`;
+  const ci = $('#cIn'); ci.value = draft; if (focus) ci.focus(); const cl = v.querySelector('.cms'); cl.scrollTop = cl.scrollHeight;
+  $('#cForm').onsubmit = async e => { e.preventDefault(); const t = ci.value.trim(); if (!t) return; ci.value = '';
+    if (await w(() => q(sb.from('story_comments').insert({story_id:s.id, body:t})))) load('story_comments'); }; }
+function likeBar(s){ const l = S.likesBy[s.id] || [], mine = l.includes(S.meId);
+  const who = l.map(id => id === S.meId ? 'You' : first(id)); const txt = !l.length ? 'Be the first to like this' : who.length <= 2 ? who.join(' and ') + ' liked this' : who.slice(0, 2).join(', ') + ' and ' + (who.length - 2) + ' more liked this';
+  return `<div class="likes"><button class="heart ${mine ? 'on' : ''}" data-like="${esc(s.id)}" aria-label="${mine ? 'Unlike' : 'Like'}" aria-pressed="${mine}"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 7 4.5c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.6 0 5.6 3.5 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg></button><span class="small">${esc(txt)}</span></div>`; }
+function closeView(){ S.view = null; $('#view').classList.remove('on'); $('#view').innerHTML = ''; schedule(); }
+function stepView(d){ if (!S.view) return; const n = S.view.i + d; if (n < 0) return; if (n >= S.view.list.length) { closeView(); return; } S.view.i = n; markSeen(); viewer(); }
+async function removeStory(s){ try { await sb.storage.from('snaps').remove([s.path]); await q(sb.from('stories').delete().eq('id', s.id)); } catch (e) { console.warn(e); } load('stories'); }
+
+/* ---------- sheets ---------- */
+function sheet(h, mount){ $('#sheetBody').innerHTML = h; $('#ov').classList.add('on'); mount && mount($('#sheetBody')); }
+function closeSheet(){ $('#ov').classList.remove('on'); $('#sheetBody').innerHTML = ''; }
+function eventForm(){ sheet(`<h3>New event</h3><form class="form" id="fEv"><label>What<input name="title" required maxlength="120" placeholder="Swimming lessons"></label><label>Day<input type="date" name="day" value="${S.sel}" required></label>
+  <label class="row"><input type="checkbox" name="all"> All day</label><div class="two"><label>Starts<input type="time" name="st" value="17:00"></label><label>Ends<input type="time" name="en" value="18:00"></label></div>
+  <label>Note<input name="note" maxlength="200" placeholder="Optional"></label>
+  ${others().length ? `<div class="form"><span style="font-size:14px;font-weight:700">Invite</span><div class="chips">${others().map(id => `<button type="button" class="chip" data-inv="${esc(id)}">${esc(nm(id))}</button>`).join('')}</div></div>` : ''}
+  <button class="btn">Add to family calendar</button></form>`, b => {
+  $('#fEv', b).onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target), all = !!f.get('all'), day = f.get('day');
+    const d = {title:String(f.get('title')).trim(), day, start_at:day + 'T' + (all ? '00:00' : (f.get('st') || '00:00')), end_at:all || !f.get('en') ? null : day + 'T' + f.get('en'), all_day:all, note:String(f.get('note') || '').trim() || null};
+    const inv = [...b.querySelectorAll('[data-inv].on')].map(x => x.dataset.inv);
+    const ok = await w(async () => { const ev = await q(sb.from('events').insert(d).select('id').single());
+      if (inv.length) await q(sb.from('event_invites').insert(inv.map(u => ({event_id:ev.id, user_id:u})))); }, inv.length ? 'Added and invites sent' : 'Added to the calendar');
+    if (ok) { S.sel = day; S.month = day.slice(0, 7); closeSheet(); load('events'); load('event_invites'); } }; }); }
+const others = () => Object.keys(S.ps).filter(id => id !== S.meId && S.ps[id].name);
+const invitesFor = eid => S.invites.filter(x => x.event_id === eid);
+const myPending = () => S.invites.filter(x => x.user_id === S.meId && x.status === 'pending').map(x => S.events.find(e => e.id === x.event_id)).filter(e => e && e.day >= tkey());
+const ST = {going:'Going', no:'Can’t make it', pending:'Invited'};
+function remForm(){ const n = new Date(Date.now() + 3600e3); sheet(`<h3>New reminder</h3><form class="form" id="fRe"><label>Remind us to<input name="text" required maxlength="140" placeholder="Pack gym bag"></label>
+  <div class="two"><label>Day<input type="date" name="day" value="${S.tab === 'plan' ? S.sel : tkey()}"></label><label>Time<input type="time" name="t" value="${pad(n.getHours())}:00"></label></div><button class="btn">Save reminder</button>
+  <p class="mute small" style="margin:0">Hjem pops it up when it’s due while the app is open.</p></form>`, b => {
+  $('#fRe', b).onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target), day = f.get('day') || tkey();
+    if (await w(() => q(sb.from('reminders').insert({text:String(f.get('text')).trim(), day, due:day + 'T' + (f.get('t') || '09:00')})), 'Reminder saved')) { closeSheet(); load('reminders'); } }; }); }
+function evDetail(id){ const e = S.events.find(x => x.id === id); if (!e) return;
+  sheet(`<h3>${esc(e.title)}</h3><p class="ttl" style="margin:0 0 6px">${esc(fmtD(e.day, {weekday:'long', day:'numeric', month:'long'}))} · ${esc(e.allDay ? 'All day' : hm(e.start) + (e.end ? '–' + hm(e.end) : ''))}</p>
+  ${e.note ? `<p class="mute">${esc(e.note)}</p>` : ''}<p class="mute small">${e.source === 'ios' ? 'Synced from the iPhone calendar' : 'Added by ' + esc(e.by === S.meId ? 'you' : first(e.by))}</p>
+  ${(() => { const iv = invitesFor(e.id), mine = iv.find(x => x.user_id === S.meId); const uninv = others().filter(id => !iv.some(x => x.user_id === id) && id !== e.by);
+    return (iv.length ? `<h2 style="margin:16px 0 8px">Invited</h2><div class="list">${iv.map(x => `<div class="item glass">${avi(x.user_id, 30)}<span class="grow">${esc(x.user_id === S.meId ? 'You' : nm(x.user_id))}</span><span class="tag st-${esc(x.status)}">${esc(ST[x.status] || x.status)}</span></div>`).join('')}</div>` : '')
+    + (mine ? `<div class="acts"><button class="btn ${mine.status === 'going' ? '' : 'ghost'}" data-rsvp="${esc(e.id)}|going">Going</button><button class="btn ${mine.status === 'no' ? '' : 'ghost'}" data-rsvp="${esc(e.id)}|no">Can’t make it</button></div>` : '')
+    + (uninv.length ? `<div class="chips" style="margin-top:12px">${uninv.map(id => `<button class="chip" data-invite="${esc(e.id)}|${esc(id)}">+ Invite ${esc(first(id))}</button>`).join('')}</div>` : ''); })()}
+  <div class="acts"><button class="btn ghost" data-delev="${esc(e.id)}">Delete event</button></div>`); }
+function settings(){ const me = S.ps[S.meId] || {};
+  sheet(`<h3>You & your family</h3><form class="form" id="fMe"><label>Your name<input name="n" required maxlength="40" value="${esc(me.name || '')}"></label><button class="btn ghost">Save name</button></form>
+  <h2 style="margin:22px 0 8px">Who can sign in</h2><div class="list">${S.family.map(em => `<div class="item glass"><span class="grow">${esc(em)}</span>${em.toLowerCase() === S.email.toLowerCase() ? '<span class="tag">You</span>' : `<button class="x" data-delfam="${esc(em)}" aria-label="Remove">&#x2715;</button>`}</div>`).join('')}</div>
+  <form class="form" id="fFam" style="margin-top:12px"><label>Add a family member’s email<input type="email" name="e" required placeholder="name@example.com"></label><button class="btn">Add to family</button></form>
+  <p class="mute small">They open the Hjem link, choose “Create an account” with that email, and they’re in. On iPhone: Share → Add to Home Screen.</p>
+  <form class="form" id="fPw" style="margin-top:18px"><label>New password<input type="password" name="p" minlength="8" required autocomplete="new-password"></label><button class="btn ghost">Change password</button></form>
+  <div class="acts"><button class="btn ghost" id="out">Sign out</button></div>`, b => {
+  $('#fPw', b).onsubmit = async e => { e.preventDefault(); const p = new FormData(e.target).get('p'); if (await w(() => q(sb.auth.updateUser({password:p})), 'Password changed')) e.target.reset(); };
+  $('#fMe', b).onsubmit = async e => { e.preventDefault(); const n = new FormData(e.target).get('n').trim(); if (await w(() => q(sb.from('profiles').update({name:n}).eq('id', S.meId)), 'Name saved')) load('profiles'); };
+  $('#fFam', b).onsubmit = async e => { e.preventDefault(); const em = new FormData(e.target).get('e').trim().toLowerCase();
+    if (await w(() => q(sb.from('family').insert({email:em})), 'Added — they can sign in now')) { await load('family'); settings(); } };
+  $('#out', b).onclick = () => sb.auth.signOut().then(() => location.reload()); }); }
+async function shrink(file){ try { const bmp = await createImageBitmap(file, {imageOrientation:'from-image'}); const sc = Math.min(1, 1440 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return await new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', .85)); } catch (e) { return file; } }
+async function snapPicked(file){ const blob = await shrink(file); const url = URL.createObjectURL(blob);
+  sheet(`<h3>Share for 8 hours</h3><div class="form"><img class="prev" src="${url}" alt=""><input id="capIn" maxlength="140" placeholder="Add a caption"><button class="btn" id="shareB">Share with the family</button><p class="mute small" style="margin:0">It’s deleted 8 hours after posting.</p></div>`, b => {
+  $('#shareB', b).onclick = async ev => { ev.target.disabled = true; ev.target.textContent = 'Sharing…';
+    try { const path = `${S.meId}/${crypto.randomUUID()}.jpg`;
+      await q(sb.storage.from('snaps').upload(path, blob, {contentType:blob.type || 'image/jpeg', upsert:false}));
+      await q(sb.from('stories').insert({path, caption:$('#capIn').value.trim() || null}));
+      URL.revokeObjectURL(url); closeSheet(); toast('Shared — gone in 8 hours'); load('stories'); }
+    catch (e) { ev.target.disabled = false; ev.target.textContent = 'Try again'; toast('Couldn’t share the photo — ' + (e.message || '')); } }; }); }
+
+/* ---------- dinner ideas (edge function) ---------- */
+async function getIdeas(){ if (S.busy) return; S.busy = true; schedule();
+  try { const {data, error} = await sb.functions.invoke('dinner', {body:{prefs:[...S.prefs], have:$('#have').value.trim().slice(0, 160), recent:S.meals.slice(0, 10).map(m => m.title)}});
+    if (error) throw error; const arr = (data && data.ideas) || [];
+    S.ideas = arr.slice(0, 4).map(x => ({title:String(x.title || 'Dinner'), minutes:Number(x.minutes) || 30, why:String(x.why || ''), ingredients:(x.ingredients || []).map(String), steps:(x.steps || []).map(String)}));
+    S.openIdea = -1; if (!S.ideas.length) toast('No ideas came back, try again'); }
+  catch (e) { toast('Dinner ideas aren’t available right now'); console.warn(e); }
+  S.busy = false; schedule(); }
+
+/* ---------- navigation & events ---------- */
+function go(t){ if (!['today', 'plan', 'chat', 'dinner'].includes(t)) t = 'today'; S.tab = t;
+  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 't-' + t));
+  document.querySelectorAll('nav.bar [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === t)); $('#composer').hidden = t !== 'chat';
+  if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t); scrollTo(0, t === 'chat' ? document.body.scrollHeight : 0); if (t === 'chat') markRead(); schedule(); }
+window.addEventListener('hashchange', () => started && go(location.hash.slice(1)));
+
+document.addEventListener('click', async e => { const t = e.target.closest('button,[data-day]'); if (!t || !started) return; const D = t.dataset;
+  if (D.go) return go(D.go);
+  if (D.day) { S.sel = D.day; return schedule(); }
+  if (D.story) return openStories(D.story);
+  if (D.ev) return evDetail(D.ev);
+  if (D.rem) { const r = S.rem.find(x => x.id === D.rem); if (r && await w(() => q(sb.from('reminders').update({done:!r.done}).eq('id', r.id)))) load('reminders'); return; }
+  if (D.delrem) { if (await w(() => q(sb.from('reminders').delete().eq('id', D.delrem)), 'Reminder deleted')) load('reminders'); return; }
+  if (D.delev) { if (await w(() => q(sb.from('events').delete().eq('id', D.delev)), 'Event deleted')) { closeSheet(); load('events'); } return; }
+  if (D.delmeal) { if (await w(() => q(sb.from('meals').delete().eq('id', D.delmeal)))) load('meals'); return; }
+  if (D.delfam) { if (await w(() => q(sb.from('family').delete().eq('email', D.delfam)), 'Removed')) { await load('family'); settings(); } return; }
+  if (D.pref) { S.prefs.has(D.pref) ? S.prefs.delete(D.pref) : S.prefs.add(D.pref); return schedule(); }
+  if (D.idea !== undefined) { S.openIdea = S.openIdea === +D.idea ? -1 : +D.idea; return schedule(); }
+  if (D.plan !== undefined) { await planMeal(S.ideas[+D.plan], $('#ds' + D.plan).value); return; }
+  if (D.send !== undefined) { await sendRecipe(S.ideas[+D.send]); return; }
+  if (D.share !== undefined) { await shareOut(S.ideas[+D.share]); return; }
+  if (D.rmsg !== undefined) { const m = S.msgs[+D.rmsg]; if (m && m.recipe) recipeSheet(m.recipe); return; }
+  if (D.like) { const mine = (S.likesBy[D.like] || []).includes(S.meId);
+    if (await w(() => q(mine ? sb.from('story_likes').delete().eq('story_id', D.like).eq('user_id', S.meId) : sb.from('story_likes').insert({story_id:D.like})))) load('story_likes'); return; }
+  if (D.rsvp) { const [eid, st] = D.rsvp.split('|'); if (await w(() => q(sb.from('event_invites').update({status:st}).eq('event_id', eid).eq('user_id', S.meId)), st === 'going' ? 'See you there' : 'Got it')) { await load('event_invites'); if ($('#ov').classList.contains('on')) evDetail(eid); } return; }
+  if (D.inv) { t.classList.toggle('on'); return; }
+  if (D.invite) { const [eid, uid] = D.invite.split('|'); if (await w(() => q(sb.from('event_invites').insert({event_id:eid, user_id:uid})), 'Invite sent')) { await load('event_invites'); evDetail(eid); } return; }
+  switch (D.act) {
+    case 'snap': $('#pick').value = ''; $('#pick').click(); break;
+    case 'settings': settings(); break;
+    case 'newEv': eventForm(); break; case 'newRem': remForm(); break;
+    case 'prevM': case 'nextM': { const [y, m] = S.month.split('-').map(Number); const d = new Date(y, m - 1 + (D.act === 'nextM' ? 1 : -1), 1); S.month = d.getFullYear() + '-' + pad(d.getMonth() + 1); schedule(); break; }
+    case 'ideas': getIdeas(); break;
+    case 'closeView': closeView(); break; case 'prevS': stepView(-1); break; case 'nextS': stepView(1); break;
+    case 'delStory': { const s = curStory(); if (s) { closeView(); await removeStory(s); toast('Photo deleted'); } break; } } });
+$('#ov').addEventListener('click', e => { if (e.target.id === 'ov') closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); if (S.view) closeView(); } if (S.view && e.key === 'ArrowRight') stepView(1); if (S.view && e.key === 'ArrowLeft') stepView(-1); });
+$('#pick').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) snapPicked(f); });
+$('#composer').addEventListener('submit', async e => { e.preventDefault(); const i = $('#msgIn'), t = i.value.trim(); if (!t) return; i.value = '';
+  if (await w(() => q(sb.from('messages').insert({body:t})))) load('messages'); else i.value = t; });
+
+function tick(){ const n = new Date(), k = dkey(n) + 'T' + pad(n.getHours()) + ':' + pad(n.getMinutes());
+  for (const s of S.stories) if (s.expiresAt <= Date.now() && s.by === S.meId && !tick.gone?.has(s.id)) { (tick.gone ||= new Set()).add(s.id); removeStory(s); }
+  for (const r of S.rem) { if (r.done || !r.due || rung.has(r.id)) continue; if (r.due <= k && r.day === dkey(n)) { rung.add(r.id); store.set('hjem.rung', [...rung].slice(-300)); toast('Reminder: ' + r.text); } }
+  if (S.view) viewer(); schedule(); }
+
+/* ---------- boot ---------- */
+(async () => { const {data:{session}} = await sb.auth.getSession(); if (!session) return gate('email', 'signin'); enter(session); })();
+})();

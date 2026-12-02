@@ -18,8 +18,12 @@ Go to **Authentication → Sign In / Providers → Email** and turn **Confirm em
 
 Optional, for dinner ideas: go to **Edge Functions → Secrets** and add `ANTHROPIC_API_KEY` (a key from console.anthropic.com).
 
+## Notifications
+Each person turns them on under their profile → Notifications, from the home-screen app (iPhone needs iOS 16.4 or later).
+They cover new messages, snaps, comments, likes, invitations/replies and due reminders. Sending is handled by the `notify` function in Supabase.
+
 ## First sign-in
-The first person to create an account starts the family. After that, only emails on the family list can get in. You add people under your profile (tap your initial at the top right).
+The first person to create an account starts the family. After that, only family members can get in. Invite people under your profile (tap your initial at the top right) → Invite family member, which shares a one-time link.
 
 On iPhone, open the link in Safari, then tap Share → **Add to Home Screen**.
 

@@ -10,18 +10,26 @@ const addDays = (k, n) => { const d = new Date(k + 'T12:00'); d.setDate(d.getDat
 const fmtD = (k, o) => new Date(k + 'T12:00').toLocaleDateString('en-GB', o || {weekday:'short', day:'numeric', month:'short'});
 const hm = s => (s || '').slice(11, 16);
 const PREFS = ['Quick (≤30 min)', 'Kid-approved', 'Vegetarian', 'Fish', 'Cosy', 'Budget', 'One-pot'];
-const COLORS = ['#0f7a6c', '#2f6fb5', '#a2563c', '#6b5b95', '#8a6d1f', '#3d7a3a', '#9b3f63'];
+const LEGACY = {'#0f7a6c':'#0f6b5f', '#2f6fb5':'#2b5a94', '#a2563c':'#8c4a32', '#6b5b95':'#5f4b86', '#8a6d1f':'#6b5418', '#3d7a3a':'#2f6a2e', '#9b3f63':'#8a3558'};
+const COLORS = ['#0f6b5f', '#2b5a94', '#8c4a32', '#5f4b86', '#6b5418', '#2f6a2e', '#8a3558'];
 const S = {events:[], rem:[], msgs:[], stories:[], meals:[], cmsBy:{}, likesBy:{}, invites:[], family:[], weather:null, ps:{}, meId:null, email:'',
   tab:'today', sel:tkey(), month:tkey().slice(0, 7), prefs:new Set(['Kid-approved']), ideas:[], busy:false, view:null, openIdea:-1};
 const urls = {};
 const store = {get(k, d){try{return JSON.parse(localStorage.getItem(k)) ?? d}catch(e){return d}}, set(k, v){try{localStorage.setItem(k, JSON.stringify(v))}catch(e){}}};
 const seen = new Set(store.get('hjem.seen', [])), rung = new Set(store.get('hjem.rung', []));
 let lastRead = store.get('hjem.read', 0);
+const ACCENTS = {teal:['Teal', '#0f7a6c'], fjord:['Fjord', '#2f5f9e'], heather:['Heather', '#7a4f86'], birch:['Birch', '#4f6b4a'], sand:['Sand', '#9a5b2e']};
+function applyLook(){ const r = document.documentElement, m = store.get('hjem.mode', 'auto'), a = store.get('hjem.accent', 'teal');
+  if (m === 'auto') delete r.dataset.theme; else r.dataset.theme = m; r.dataset.accent = ACCENTS[a] ? a : 'teal';
+  const dark = m === 'dark' || (m === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = dark ? '#0e1418' : '#f2f4f3'; }
+applyLook(); matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyLook);
+{ const jt = new URLSearchParams(location.search).get('join'); if (jt) { store.set('hjem.join', jt); history.replaceState(null, '', location.pathname + location.hash); } }
 
 function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2800); }
 const nm = id => (S.ps[id] && S.ps[id].name) || 'Someone';
 const first = id => nm(id).split(' ')[0];
-function colorOf(id){ const p = S.ps[id]; if (p && p.color) return p.color; let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
+function colorOf(id){ const p = S.ps[id]; if (p && p.color && LEGACY[p.color.toLowerCase()]) return LEGACY[p.color.toLowerCase()]; if (p && p.color) return p.color; let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
 function avi(id, sz){ const ini = nm(id).split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
   return `<span class="av ini" style="width:${sz}px;height:${sz}px;background:${esc(colorOf(id))};font-size:${Math.round(sz * .4)}px">${esc(ini)}</span>`; }
 
@@ -64,14 +72,14 @@ function gate(kind, extra){
   const box = h => { $('#gateBox').innerHTML = `<div class="logo big">hjem<b></b></div>` + h; };
   if (kind === 'setup') return box(`<p>Almost there — add your Supabase project URL and key to <b>config.js</b>, then reload.</p>`);
   if (kind === 'error') return box(`<p>Something went wrong: ${esc(extra)}</p><button class="btn" onclick="location.reload()">Try again</button>`);
-  if (kind === 'email') { const up = extra === 'signup';
-    box(`<p class="mute">${up ? 'Create your Hjem account.' : 'Sign in to Hjem.'}</p><form class="form" id="gF">
+  if (kind === 'email') { const invited = !!store.get('hjem.join', ''); const up = extra === 'signup' || (invited && extra !== 'signin!');
+    box(`${invited ? '<p><b>You’ve been invited to join the family on Hjem.</b></p>' : ''}<p class="mute">${up ? 'Create your Hjem account.' : 'Sign in to Hjem.'}</p><form class="form" id="gF">
       <input type="email" name="e" required autocomplete="email" placeholder="you@example.com" value="${esc(store.get('hjem.email', ''))}">
       <input type="password" name="p" required minlength="8" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${up ? 'Choose a password (8+ characters)' : 'Password'}">
       <button class="btn">${up ? 'Create account' : 'Sign in'}</button>
       <button type="button" class="btn ghost" id="gSw">${up ? 'I already have an account' : 'New here? Create an account'}</button></form>
       ${up ? '' : '<p class="mute small">Forgot your password? Ask whoever set up Hjem to reset it.</p>'}`);
-    $('#gSw').onclick = () => gate('email', up ? 'signin' : 'signup');
+    $('#gSw').onclick = () => gate('email', up ? 'signin!' : 'signup');
     $('#gF').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target), em = String(f.get('e')).trim().toLowerCase(), pw = String(f.get('p'));
       const b = e.target.querySelector('.btn'); b.disabled = true; b.textContent = up ? 'Creating…' : 'Signing in…'; store.set('hjem.email', em);
       const {data, error} = up ? await sb.auth.signUp({email:em, password:pw}) : await sb.auth.signInWithPassword({email:em, password:pw});
@@ -79,7 +87,7 @@ function gate(kind, extra){
         toast(/invalid login/i.test(error.message) ? 'Wrong email or password' : /already registered/i.test(error.message) ? 'That email already has an account — sign in instead' : error.message); return; }
       if (!data.session) { box(`<p>Your account was created, but Supabase is waiting for an email confirmation. Turn off <b>Confirm email</b> in Supabase (Authentication → Sign In / Providers → Email), then sign in.</p><button class="btn" onclick="location.reload()">Back to sign in</button>`); return; }
       enter(data.session); }; return; }
-  if (kind === 'notfamily') { box(`<p>You’re signed in as <b>${esc(S.email)}</b>, but this email isn’t on the family list yet. Ask someone in the family to add it under their profile, then try again.</p><button class="btn" onclick="location.reload()">Try again</button><button class="btn ghost" id="gOut">Sign out</button>`);
+  if (kind === 'notfamily') { box(`${extra === 'badlink' ? '<p><b>That invite link has expired or was already used.</b></p>' : ''}<p>You’re signed in as <b>${esc(S.email)}</b>, but this email isn’t on the family list yet. Ask someone in the family to send you a new invite link, then try again.</p><button class="btn" onclick="location.reload()">Try again</button><button class="btn ghost" id="gOut">Sign out</button>`);
     $('#gOut').onclick = () => sb.auth.signOut().then(() => location.reload()); return; }
   if (kind === 'name') { box(`<p class="mute">What should the family call you?</p><form class="form" id="gF"><input name="n" required maxlength="40" placeholder="Your first name"><button class="btn">Continue</button></form>`);
     $('#gF').onsubmit = async e => { e.preventDefault(); const n = new FormData(e.target).get('n').trim();
@@ -90,14 +98,17 @@ let started = false;
 async function enter(session){
   S.meId = session.user.id; S.email = session.user.email || '';
   let ok; try { ok = await q(sb.rpc('is_family')); } catch (e) { return gate('error', e.message); }
-  if (!ok) { try { ok = await q(sb.rpc('claim_family')); } catch (e) { ok = false; } } // first person in starts the family
-  if (!ok) return gate('notfamily');
+  const jt = store.get('hjem.join', ''); let bad = false;
+  if (jt) { if (!ok) { try { ok = await q(sb.rpc('accept_invite', {p_token:jt})); } catch (e) { ok = false; } bad = !ok; } store.set('hjem.join', ''); }
+  if (!ok && !bad) { try { ok = await q(sb.rpc('claim_family')); } catch (e) { ok = false; } } // first person in starts the family
+  if (!ok) return gate('notfamily', bad ? 'badlink' : '');
   await loadAll();
   if (!S.ps[S.meId] || !S.ps[S.meId].name) return gate('name');
   start();
 }
 function start(){
   $('#gate').hidden = true; if (started) return; started = true;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw', e));
   const ch = sb.channel('hjem');
   ['events', 'reminders', 'messages', 'stories', 'story_comments', 'story_likes', 'event_invites', 'meals', 'profiles', 'family'].forEach(t => ch.on('postgres_changes', {event:'*', schema:'public', table:t}, () => soon(t)));
   ch.subscribe();
@@ -108,6 +119,7 @@ function start(){
 
 /* ---------- weather (open-meteo, no key) ---------- */
 const WK = c => c <= 1 ? 'sun' : c === 2 ? 'partly' : c === 3 ? 'cloud' : c <= 48 ? 'fog' : (c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow' : c >= 95 ? 'storm' : 'rain';
+const WN = {sun:'sunny', partly:'partly cloudy', cloud:'cloudy', fog:'fog', rain:'rain', snow:'snow', storm:'thunder'};
 const WT = c => ({0:'Clear', 1:'Mostly clear', 2:'Partly cloudy', 3:'Overcast', 45:'Fog', 48:'Icy fog', 51:'Light drizzle', 53:'Drizzle', 55:'Heavy drizzle', 56:'Freezing drizzle', 57:'Freezing drizzle', 61:'Light rain', 63:'Rain', 65:'Heavy rain', 66:'Freezing rain', 67:'Freezing rain', 71:'Light snow', 73:'Snow', 75:'Heavy snow', 77:'Snow grains', 80:'Rain showers', 81:'Rain showers', 82:'Heavy showers', 85:'Snow showers', 86:'Heavy snow showers', 95:'Thunderstorm', 96:'Thunderstorm', 99:'Thunderstorm'})[c] || '';
 async function weather(){
   const lat = C.lat ?? 59.9139, lon = C.lon ?? 10.7522;
@@ -117,12 +129,14 @@ async function weather(){
       days:d.time.map((t, i) => ({date:t, hi:d.temperature_2m_max[i], lo:d.temperature_2m_min[i], kind:WK(d.weather_code[i])}))};
     schedule(); } catch (e) { console.warn('weather', e); }
 }
-function wxIcon(k){ const sun = '<circle cx="24" cy="24" r="9" fill="#f5b83d"/>', cl = (x, y, c) => `<path d="M${x} ${y}a8 8 0 0 1 15.5-2.5A6.5 6.5 0 1 1 ${x + 20} ${y + 12}H${x + 2}a6 6 0 0 1-2-11.6z" fill="${c || '#e6edf1'}" stroke="#8a9ba6" stroke-width="1.2"/>`;
-  const m = {sun, partly:'<circle cx="18" cy="17" r="8" fill="#f5b83d"/>' + cl(14, 22), cloud:cl(10, 18, '#c9d6df') + cl(16, 24), fog:cl(10, 14, '#c9d6df') + '<path d="M8 38h32M12 43h24" stroke="#8a9ba6" stroke-width="3" stroke-linecap="round"/>',
-    rain:cl(10, 14, '#b9c8d3') + '<path d="M16 36l-2 6M24 36l-2 6M32 36l-2 6" stroke="#2f6fb5" stroke-width="3" stroke-linecap="round"/>',
-    snow:cl(10, 14, '#e6edf1') + '<g fill="#fff" stroke="#8a9ba6" stroke-width="1"><circle cx="16" cy="39" r="2.6"/><circle cx="25" cy="42" r="2.6"/><circle cx="33" cy="38" r="2.6"/></g>',
-    storm:cl(10, 14, '#9aa9b5') + '<path d="M24 32l-5 8h5l-3 7 8-10h-5l3-5z" fill="#f5b83d"/>'};
-  return `<svg viewBox="0 0 48 48" class="ic">${m[k] || m.cloud}</svg>`; }
+function wxIcon(k){
+  const cloud = (tx, ty, sc) => `<path transform="translate(${tx} ${ty}) scale(${sc})" d="M14 31a7 7 0 0 1-.5-13.9a10 10 0 0 1 19.4-1.6a7.5 7.5 0 1 1 1.6 15.5z" fill="var(--cloud)" stroke="var(--cloudline)" stroke-width="1.6" stroke-linejoin="round"/>`;
+  const sun = (cx, cy, r) => `<g stroke="var(--sun)" stroke-width="2.4" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map(d => { const t = d * Math.PI / 180, a = r + 3, b2 = r + 7; return `<line x1="${(cx + a * Math.cos(t)).toFixed(1)}" y1="${(cy + a * Math.sin(t)).toFixed(1)}" x2="${(cx + b2 * Math.cos(t)).toFixed(1)}" y2="${(cy + b2 * Math.sin(t)).toFixed(1)}"/>`; }).join('')}</g><circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--sun)"/>`;
+  const drops = `<g stroke="var(--rain)" stroke-width="2.6" stroke-linecap="round"><line x1="17" y1="36" x2="15" y2="42"/><line x1="25" y1="36" x2="23" y2="42"/><line x1="33" y1="36" x2="31" y2="42"/></g>`;
+  const flakes = `<g fill="var(--cloud)" stroke="var(--cloudline)" stroke-width="1.2"><circle cx="16" cy="39" r="2.6"/><circle cx="24" cy="42" r="2.6"/><circle cx="32" cy="39" r="2.6"/></g>`;
+  const m = {sun:sun(24, 24, 8), partly:sun(17, 16, 6) + cloud(4, 7, .9), cloud:cloud(0, 2, 1), fog:cloud(0, -3, 1) + '<g stroke="var(--cloudline)" stroke-width="2.6" stroke-linecap="round"><line x1="9" y1="36" x2="39" y2="36"/><line x1="13" y1="42" x2="35" y2="42"/></g>',
+    rain:cloud(0, -4, 1) + drops, snow:cloud(0, -4, 1) + flakes, storm:cloud(0, -4, 1) + '<path d="M25 30l-5 8h5l-3 8 9-11h-5l3-5z" fill="var(--sun)" stroke="#8a5a00" stroke-width=".8"/>'};
+  return `<svg viewBox="0 0 48 48" class="ic" aria-hidden="true">${m[k] || m.cloud}</svg>`; }
 
 /* ---------- rendering ---------- */
 let rq = 0;
@@ -152,7 +166,7 @@ const fork = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke
 
 function today(){ const wx = S.weather;
   $('#wx').innerHTML = wx ? `<div class="card glass wx"><div><div class="t">${esc(Math.round(wx.now.t))}°</div><div class="ttl" style="font-size:18px">${esc(wx.now.text)}</div><div class="mute small">${esc(wx.place)}</div></div>${wxIcon(wx.now.kind)}
-    <div class="days">${wx.days.slice(0, 5).map(d => `<div class="day"><b>${esc(d.date === tkey() ? 'Today' : fmtD(d.date, {weekday:'short'}))}</b>${wxIcon(d.kind)}${esc(Math.round(d.hi))}° <span class="mute">${esc(Math.round(d.lo))}°</span></div>`).join('')}</div></div>`
+    <div class="days">${wx.days.slice(0, 5).map(d => `<div class="day" aria-label="${esc((d.date === tkey() ? 'Today' : fmtD(d.date, {weekday:'long'})) + ': ' + WN[d.kind] + ', high ' + Math.round(d.hi) + ', low ' + Math.round(d.lo))}"><b>${esc(d.date === tkey() ? 'Today' : fmtD(d.date, {weekday:'short'}))}</b>${wxIcon(d.kind)}<span><b>${esc(Math.round(d.hi))}°</b> <span class="lo">${esc(Math.round(d.lo))}°</span></span></div>`).join('')}</div></div>`
     : `<div class="card glass wx"><div><div class="ttl">Weather</div><div class="mute small">Loading the forecast…</div></div>${wxIcon('partly')}</div>`;
   const n = new Date(), now = dkey(n), nowS = now + 'T' + pad(n.getHours()) + ':' + pad(n.getMinutes());
   const up = S.events.filter(e => e.day > now || (e.day === now && (e.allDay || (e.end || e.start) >= nowS))).slice(0, 4);
@@ -233,7 +247,7 @@ function stepView(d){ if (!S.view) return; const n = S.view.i + d; if (n < 0) re
 async function removeStory(s){ try { await sb.storage.from('snaps').remove([s.path]); await q(sb.from('stories').delete().eq('id', s.id)); } catch (e) { console.warn(e); } load('stories'); }
 
 /* ---------- sheets ---------- */
-function sheet(h, mount){ $('#sheetBody').innerHTML = h; $('#ov').classList.add('on'); mount && mount($('#sheetBody')); }
+function sheet(h, mount){ const sh = $('#ov .sheet'), keep = $('#ov').classList.contains('on') ? sh.scrollTop : 0; $('#sheetBody').innerHTML = h; $('#ov').classList.add('on'); sh.scrollTop = keep; mount && mount($('#sheetBody')); if (!keep) setTimeout(() => { const f = $('#sheetX'); f && f.focus({preventScroll:true}); }, 50); }
 function closeSheet(){ $('#ov').classList.remove('on'); $('#sheetBody').innerHTML = ''; }
 function eventForm(){ sheet(`<h3>New event</h3><form class="form" id="fEv"><label>What<input name="title" required maxlength="120" placeholder="Swimming lessons"></label><label>Day<input type="date" name="day" value="${S.sel}" required></label>
   <label class="row"><input type="checkbox" name="all"> All day</label><div class="two"><label>Starts<input type="time" name="st" value="17:00"></label><label>Ends<input type="time" name="en" value="18:00"></label></div>
@@ -263,18 +277,56 @@ function evDetail(id){ const e = S.events.find(x => x.id === id); if (!e) return
     + (mine ? `<div class="acts"><button class="btn ${mine.status === 'going' ? '' : 'ghost'}" data-rsvp="${esc(e.id)}|going">Going</button><button class="btn ${mine.status === 'no' ? '' : 'ghost'}" data-rsvp="${esc(e.id)}|no">Can’t make it</button></div>` : '')
     + (uninv.length ? `<div class="chips" style="margin-top:12px">${uninv.map(id => `<button class="chip" data-invite="${esc(e.id)}|${esc(id)}">+ Invite ${esc(first(id))}</button>`).join('')}</div>` : ''); })()}
   <div class="acts"><button class="btn ghost" data-delev="${esc(e.id)}">Delete event</button></div>`); }
-function settings(){ const me = S.ps[S.meId] || {};
+const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const isiOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function pushState(){
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return isiOS() && !standalone() ? 'homescreen' : 'unsupported';
+  try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
+    if (sub) return 'on'; return Notification.permission === 'denied' ? 'denied' : 'off'; } catch (e) { return 'off'; } }
+function b64u(s){ const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+async function pushOn(){
+  const perm = await Notification.requestPermission(); if (perm !== 'granted') { toast('Notifications weren’t allowed'); return; }
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64u(C.vapidPublicKey)});
+  const j = sub.toJSON();
+  if (await w(() => q(sb.from('push_subscriptions').upsert({endpoint:j.endpoint, p256dh:j.keys.p256dh, auth:j.keys.auth, user_id:S.meId}, {onConflict:'endpoint'})), 'Notifications are on')) settings('notif'); }
+async function pushOff(){ try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
+  if (sub) { await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); } toast('Notifications are off'); } catch (e) { toast('Couldn’t turn them off'); } settings('notif'); }
+function newToken(){ const a = crypto.getRandomValues(new Uint8Array(18)); return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+async function inviteLink(){
+  const token = newToken();
+  if (!await w(() => q(sb.from('family_invites').insert({token})))) return;
+  const url = location.origin + location.pathname + '?join=' + token;
+  const text = 'Join our family on Hjem — our calendar, chat, snaps and dinner plans. This link works once and expires in 7 days:';
+  try { if (navigator.share) { await navigator.share({title:'Join us on Hjem', text, url}); toast('Invite ready'); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text + ' ' + url); toast('Invite link copied — paste it in a message'); }
+  catch (e) { sheet(`<h3>Invite link</h3><p class="mute">Copy this link and send it:</p><input class="field" readonly value="${esc(url)}" onfocus="this.select()">`); } }
+async function settings(focus){ const me = S.ps[S.meId] || {}; const mode = store.get('hjem.mode', 'auto'), acc = store.get('hjem.accent', 'teal'); const ps = await pushState();
+  const pushUI = {on:`<p class="mute small">On for this phone. You’ll hear about new messages, snaps, comments, likes, invitations and reminders.</p><button class="btn ghost" id="pOff">Turn off on this phone</button>`,
+    off:`<p class="mute small">Get a notification for new messages, snaps, comments, likes, invitations and reminders.</p><button class="btn" id="pOn">Turn on notifications</button>`,
+    denied:`<p class="mute small">Notifications are blocked for Hjem. Allow them in iPhone Settings → Notifications → Hjem, then come back here.</p>`,
+    homescreen:`<p class="mute small">On iPhone, notifications work once Hjem is on your home screen: in Safari tap Share → Add to Home Screen, then open Hjem from the icon and turn them on here.</p>`,
+    unsupported:`<p class="mute small">This browser can’t show notifications from Hjem.</p>`}[ps];
   sheet(`<h3>You & your family</h3><form class="form" id="fMe"><label>Your name<input name="n" required maxlength="40" value="${esc(me.name || '')}"></label><button class="btn ghost">Save name</button></form>
-  <h2 style="margin:22px 0 8px">Who can sign in</h2><div class="list">${S.family.map(em => `<div class="item glass"><span class="grow">${esc(em)}</span>${em.toLowerCase() === S.email.toLowerCase() ? '<span class="tag">You</span>' : `<button class="x" data-delfam="${esc(em)}" aria-label="Remove">&#x2715;</button>`}</div>`).join('')}</div>
-  <form class="form" id="fFam" style="margin-top:12px"><label>Add a family member’s email<input type="email" name="e" required placeholder="name@example.com"></label><button class="btn">Add to family</button></form>
-  <p class="mute small">They open the Hjem link, choose “Create an account” with that email, and they’re in. On iPhone: Share → Add to Home Screen.</p>
+  <h2 class="sh">Look</h2><div class="seg" role="radiogroup" aria-label="Light or dark">${[['auto', 'Match phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button class="${mode === k ? 'on' : ''}" data-mode="${k}" role="radio" aria-checked="${mode === k}">${l}</button>`).join('')}</div>
+  <div class="sw" role="radiogroup" aria-label="Colour">${Object.entries(ACCENTS).map(([k, [l, c]]) => `<button class="${acc === k ? 'on' : ''}" data-accent="${k}" role="radio" aria-checked="${acc === k}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}</div>
+  <h2 class="sh" id="notif">Notifications</h2>${pushUI}
+  <h2 class="sh">Family</h2><div class="list">${S.family.map(em => `<div class="item glass"><span class="grow">${esc(em)}</span>${em.toLowerCase() === S.email.toLowerCase() ? '<span class="tag">You</span>' : `<button class="x" data-delfam="${esc(em)}" aria-label="Remove">&#x2715;</button>`}</div>`).join('')}</div>
+  <button class="btn" id="invB" style="width:100%;margin-top:12px">Invite family member</button>
+  <p class="mute small">Sends a personal link by Messages, WhatsApp or AirDrop. It works once and expires after 7 days.</p>
+  <details class="more"><summary>Or add someone by email</summary><form class="form" id="fFam" style="margin-top:10px"><input type="email" name="e" required placeholder="name@example.com" aria-label="Email"><button class="btn ghost">Add to family</button></form></details>
   <form class="form" id="fPw" style="margin-top:18px"><label>New password<input type="password" name="p" minlength="8" required autocomplete="new-password"></label><button class="btn ghost">Change password</button></form>
   <div class="acts"><button class="btn ghost" id="out">Sign out</button></div>`, b => {
-  $('#fPw', b).onsubmit = async e => { e.preventDefault(); const p = new FormData(e.target).get('p'); if (await w(() => q(sb.auth.updateUser({password:p})), 'Password changed')) e.target.reset(); };
+  b.querySelectorAll('[data-mode]').forEach(x => x.onclick = () => { store.set('hjem.mode', x.dataset.mode); applyLook(); settings(); });
+  b.querySelectorAll('[data-accent]').forEach(x => x.onclick = () => { store.set('hjem.accent', x.dataset.accent); applyLook(); settings(); });
+  $('#pOn', b) && ($('#pOn', b).onclick = pushOn); $('#pOff', b) && ($('#pOff', b).onclick = pushOff);
+  $('#invB', b).onclick = inviteLink;
   $('#fMe', b).onsubmit = async e => { e.preventDefault(); const n = new FormData(e.target).get('n').trim(); if (await w(() => q(sb.from('profiles').update({name:n}).eq('id', S.meId)), 'Name saved')) load('profiles'); };
   $('#fFam', b).onsubmit = async e => { e.preventDefault(); const em = new FormData(e.target).get('e').trim().toLowerCase();
-    if (await w(() => q(sb.from('family').insert({email:em})), 'Added — they can sign in now')) { await load('family'); settings(); } };
-  $('#out', b).onclick = () => sb.auth.signOut().then(() => location.reload()); }); }
+    if (await w(() => q(sb.from('family').insert({email:em})), 'Added — they can create an account now')) { await load('family'); settings(); } };
+  $('#fPw', b).onsubmit = async e => { e.preventDefault(); const p = new FormData(e.target).get('p'); if (await w(() => q(sb.auth.updateUser({password:p})), 'Password changed')) e.target.reset(); };
+  $('#out', b).onclick = () => sb.auth.signOut().then(() => location.reload());
+  if (focus) { const t = $('#' + focus, b); if (t) t.scrollIntoView({block:'start'}); } }); }
 async function shrink(file){ try { const bmp = await createImageBitmap(file, {imageOrientation:'from-image'}); const sc = Math.min(1, 1440 / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
   return await new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', .85)); } catch (e) { return file; } }
@@ -333,6 +385,18 @@ document.addEventListener('click', async e => { const t = e.target.closest('butt
     case 'closeView': closeView(); break; case 'prevS': stepView(-1); break; case 'nextS': stepView(1); break;
     case 'delStory': { const s = curStory(); if (s) { closeView(); await removeStory(s); toast('Photo deleted'); } break; } } });
 $('#ov').addEventListener('click', e => { if (e.target.id === 'ov') closeSheet(); });
+$('#sheetX').addEventListener('click', () => closeSheet()); $('#grabBtn').addEventListener('click', () => closeSheet());
+function dragClose(el, onClose, canStart){ let y0 = null, x0 = 0, dy = 0, t0 = 0, locked = false;
+  el.addEventListener('touchstart', e => { if (!canStart(e)) { y0 = null; return; } y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; t0 = Date.now(); locked = false; }, {passive:true});
+  el.addEventListener('touchmove', e => { if (y0 === null) return; const y = e.touches[0].clientY - y0, x = e.touches[0].clientX - x0;
+    if (!locked) { if (Math.abs(y) < 8 && Math.abs(x) < 8) return; if (y <= 0 || Math.abs(x) > Math.abs(y)) { y0 = null; return; } locked = true; el.style.transition = 'none'; }
+    dy = Math.max(0, y); el.style.transform = `translateY(${dy}px)`; if (e.cancelable) e.preventDefault(); }, {passive:false});
+  const end = () => { if (y0 === null || !locked) { y0 = null; return; } y0 = null; el.style.transition = 'transform .22s ease';
+    if (dy > 110 || dy / Math.max(1, Date.now() - t0) > .6) { el.style.transform = 'translateY(100%)'; setTimeout(() => { el.style.transition = ''; el.style.transform = ''; onClose(); }, 200); }
+    else { el.style.transform = ''; setTimeout(() => { el.style.transition = ''; }, 230); } };
+  el.addEventListener('touchend', end); el.addEventListener('touchcancel', end); }
+dragClose($('#ov .sheet'), closeSheet, e => e.target.closest('.sheethd') || $('#ov .sheet').scrollTop <= 0);
+dragClose($('#view'), () => closeView(), e => !e.target.closest('.vbot form, .cms'));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); if (S.view) closeView(); } if (S.view && e.key === 'ArrowRight') stepView(1); if (S.view && e.key === 'ArrowLeft') stepView(-1); });
 $('#pick').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) snapPicked(f); });
 $('#composer').addEventListener('submit', async e => { e.preventDefault(); const i = $('#msgIn'), t = i.value.trim(); if (!t) return; i.value = '';

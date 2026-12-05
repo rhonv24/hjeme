@@ -215,7 +215,7 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
 .food-seg{margin:0 0 4px}
 .food-seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .cnt{min-width:20px;height:20px;border-radius:10px;padding:0 6px;background:var(--coral);color:light-dark(#fff,#2a0f07);font-size:12px;font-weight:800;display:inline-grid;place-items:center}
-.sub{display:none}.sub.on{display:block}
+.sub{display:none}.sub.on{display:block}.sub:not(.on){display:none!important}
 .lst{display:flex;gap:12px;align-items:center;padding:14px;border-radius:20px;width:100%;text-align:left}
 .lst .ttl{font-size:17px}
 .bar2{display:block;height:6px;border-radius:3px;background:var(--glass2);border:1px solid var(--line);overflow:hidden;margin-top:6px}
@@ -237,6 +237,53 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
 .mealbtn{all:unset;display:block;flex:1;cursor:pointer}
 .tip{font-size:14px;padding:8px 12px;border-radius:12px;background:var(--glass2);border:1px solid var(--line)}
 .sheet .sh2{font-size:15px;margin:18px 2px 8px}
+/* profile photo + event icons */
+img.av{object-fit:cover;display:inline-block}
+.me-photo{display:flex;gap:14px;align-items:center;padding:12px;border-radius:18px;background:var(--glass);border:1px solid var(--line);margin-bottom:14px}
+.ico{color:var(--mute)}
+a.calopt{color:inherit;text-decoration:none}
+.who{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;margin:6px 0 14px}
+.who button{display:grid;justify-items:center;gap:8px;padding:18px 8px;border-radius:22px;background:var(--glass);border:2px solid var(--line);font-weight:800;font-size:17px}
+.who button.me{border-color:var(--teal)}
+.who button .small{font-weight:600}
+.who .add .av{display:grid;place-items:center;font-size:34px;font-weight:300;color:var(--mute);border:2px dashed var(--mute);background:none}
+.greetrow{display:flex;align-items:baseline;gap:12px}.greetrow h1{flex:1}
+.clock{display:none;font-size:44px;font-weight:800;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.cols>.col{min-width:0}
+
+/* ---------- iPad and computer: side rail, two columns, centred dialogs ---------- */
+@media (min-width:760px){
+  .app{max-width:1180px;padding:0 28px calc(40px + var(--sb)) 132px}
+  header{margin:0 -28px 0 -132px;padding-left:28px;padding-right:28px}
+  nav.bar{left:18px;top:50%;bottom:auto;transform:translateY(-50%);width:88px;height:auto;padding:10px 0;grid-template-columns:1fr;grid-auto-rows:78px;border-radius:30px}
+  nav.bar button{font-size:12px}
+  .badge{margin:-26px 0 0 26px}
+  .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;align-items:start}
+  .sub.cols.on{display:grid}
+  #t-today .cols>.col:first-child>.stories{margin-top:4px}
+  #t-today .wx{margin-top:10px}
+  .clock{display:block}
+  h1{font-size:40px}
+  #lists,#lunches,#doneLists .list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  #t-chat{max-width:760px;margin:0 auto}
+  .composer{left:calc(50% + 52px);bottom:calc(18px + var(--sb));width:min(720px,calc(100% - 200px))}
+  .ov{align-items:center;padding:24px}
+  .sheet{width:min(620px,100%);max-height:86vh;border-radius:28px;padding-bottom:22px}
+  .sheethd .grabbtn{visibility:hidden}
+  .item,.lst,.btn,.chip,.cell,nav.bar button,.x{transition:background .15s,box-shadow .15s,transform .1s}
+}
+@media (min-width:760px) and (hover:hover){
+  .item:hover,.lst:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--teal) 35%,transparent),var(--shadow)}
+  .cell:not(.sel):hover{background:var(--glass2)}
+  .chip:hover{border-color:var(--teal)}
+  nav.bar button:hover{color:var(--ink)}
+}
+/* big screens (desktop, iPad landscape): Today gets a roomier dashboard */
+@media (min-width:1100px){
+  .wx .t{font-size:84px}
+  .cell{aspect-ratio:auto;min-height:64px;font-size:17px}
+  #t-plan .cols{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+}
 /* accessibility preferences */
 @media (prefers-contrast: more){:root{--glass:light-dark(#fff,#1a232a);--glass2:light-dark(#fff,#24303a);--line:light-dark(#5b6870,#8b98a1);--mute:light-dark(#36434b,#d0d8dd)}.sky{display:none}}
 @media (prefers-reduced-transparency: reduce){:root{--glass:light-dark(#fff,#1a232a);--glass2:light-dark(#fff,#24303a)}.glass,.sheet{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.sky{opacity:.5}}
@@ -255,9 +302,11 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
   </header>
 
   <section class="tab" id="t-today">
-    <h1 id="greet">Hello</h1>
+    <div class="greetrow"><h1 id="greet">Hello</h1><div class="clock" id="clock" aria-hidden="true"></div></div>
+    <div class="cols"><div class="col">
     <div class="stories" id="stories"></div>
     <div id="wx"></div>
+    </div><div class="col">
     <div id="invites" hidden><h2>Invitations</h2><div class="list" id="invList"></div></div>
     <h2>Next up <button class="lk" data-go="plan">Calendar</button></h2>
     <div class="list" id="nextUp"></div>
@@ -266,19 +315,23 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
     <div id="myShop" hidden><h2>Shopping for you <button class="lk" data-go="shop">All lists</button></h2><div class="list" id="myLists"></div></div>
     <h2>Tonight's dinner <button class="lk" data-go="dinner">Plan</button></h2>
     <div id="tonight"></div>
-    
+    </div></div>
+
   </section>
 
   <section class="tab" id="t-plan">
+    <div class="cols"><div class="col">
     <div class="card glass">
       <div class="mon"><button class="nav" data-act="prevM" aria-label="Previous month">&#8249;</button><b id="monL"></b><button class="nav" data-act="nextM" aria-label="Next month">&#8250;</button></div>
       <div class="grid" id="grid"></div>
     </div>
     <div class="acts"><button class="btn" data-act="newEv">+ Event</button><button class="btn ghost" data-act="newRem">+ Reminder</button></div>
+    </div><div class="col">
     <h2 id="selL"></h2>
     <div class="list" id="agenda"></div>
     <h2>All open reminders</h2>
     <div class="list" id="remAll"></div>
+    </div></div>
   </section>
 
   <section class="tab" id="t-chat">
@@ -294,10 +347,11 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
       <button data-sub="lunch" role="tab">Matpakke</button>
     </div>
 
-    <div class="sub" id="s-dinner">
+    <div class="sub cols" id="s-dinner"><div class="col">
       <h2>This week <button class="lk" data-act="weekList">Shop for the week</button></h2>
       <div class="list" id="week"></div>
       <div class="acts"><button class="btn ghost" data-act="fillWeek" id="fillBtn">Fill empty days with ideas</button></div>
+      </div><div class="col">
       <h2>Get ideas</h2>
       <div class="card glass">
         <div class="chips" id="prefs"></div>
@@ -305,7 +359,7 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
         <div class="acts"><button class="btn" data-act="ideas" id="ideaBtn">Suggest 4 dinners</button></div>
       </div>
       <div class="list" id="ideas" style="margin-top:12px"></div>
-    </div>
+    </div></div>
 
     <div class="sub" id="s-shop">
       <div class="acts"><button class="btn" data-act="newList">+ New list</button></div>
@@ -338,6 +392,7 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
 </nav>
 
 <input type="file" id="pick" accept="image/*" hidden>
+<input type="file" id="avPick" accept="image/*" hidden>
 <div class="ov" id="ov"><div class="sheet" role="dialog" aria-modal="true"><div class="sheethd"><button class="grabbtn" id="grabBtn" aria-label="Close"><span class="grab"></span></button><button class="sx" id="sheetX" aria-label="Close">&#x2715;</button></div><div id="sheetBody"></div></div></div>
 <div class="view" id="view"></div>
 <div class="toast glass" id="toast" role="status"></div>

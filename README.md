@@ -28,6 +28,20 @@ The **Food** tab has three parts:
 
 The database changes are in `supabase/migrations/` and the function code in `supabase/functions/` (both already applied to the Hjem project).
 
+## Calendar alerts and repeats
+Events can have a first and second alert (like Apple Calendar) and repeat every day, week, 2 weeks, month or year, with an optional end date. Alerts arrive as phone notifications for whoever added the event and anyone invited who hasn't said no. Tap an event and choose **Edit** to change it; deleting a repeating event deletes all its repeats.
+
+## Profile photos
+Tap your initial (top right) → **Add photo**. Photos are cropped square and only visible to the family. Without one, your initial is shown.
+
+## iPad and computer
+On wider screens Hjem switches to a side menu and two columns, with a clock on Today — good for a shared iPad in the kitchen.
+
+**Sharing a device:** open your profile → **Add person to this device**, and the other person signs in once. After that, tap the picture at the top → *Who's using Hjem?* to switch with one tap, no password. Messages, lists and events are then sent as whoever is selected. *Sign out* on a shared device only signs that person out there, not on their own phone.
+
+## Adding events to other calendars
+Open an event → **Add to my calendar**: Apple Calendar (opens the event, tap *Add to Calendar*), Google Calendar, or an .ics file for Outlook and others. Repeats and alerts come along. It's a copy, so later changes in Hjem don't update it. Served by the `ics` function, using a private per-event link.
+
 ## Notifications
 Each person turns them on under their profile → Notifications, from the home-screen app (iPhone needs iOS 16.4 or later).
 They cover new messages, snaps, comments, likes, invitations/replies and due reminders. Sending is handled by the `notify` function in Supabase.

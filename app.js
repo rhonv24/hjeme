@@ -48,19 +48,77 @@ function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.add(
 const nm = id => (S.ps[id] && S.ps[id].name) || 'Someone';
 const first = id => nm(id).split(' ')[0];
 function colorOf(id){ const p = S.ps[id]; if (p && p.color && LEGACY[p.color.toLowerCase()]) return LEGACY[p.color.toLowerCase()]; if (p && p.color) return p.color; let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
-function avi(id, sz){ const ini = nm(id).split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
+const avUrl = {};
+function avi(id, sz){ const p = S.ps[id], u = p && p.avatar_path && avUrl[p.avatar_path];
+  if (u) return `<img class="av" src="${esc(u)}" alt="" style="width:${sz}px;height:${sz}px;background:${esc(colorOf(id))}">`;
+  const ini = nm(id).split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
   return `<span class="av ini" style="width:${sz}px;height:${sz}px;background:${esc(colorOf(id))};font-size:${Math.round(sz * .4)}px">${esc(ini)}</span>`; }
+
+/* ---------- repeating events and alerts ----------
+   Times are handled as "wall clock" milliseconds (local time written as if it were UTC), so repeats keep
+   their clock time across summer/winter time. The notify function in Supabase uses the same rules. */
+const REP = {daily:[1, 'd'], weekly:[7, 'd'], biweekly:[14, 'd'], monthly:[1, 'm'], yearly:[12, 'm']};
+const REPN = {daily:'Every day', weekly:'Every week', biweekly:'Every 2 weeks', monthly:'Every month', yearly:'Every year'};
+const wallMs = s => { const [d, t] = String(s).split('T'); const [y, m, dd] = d.split('-').map(Number); const [h, mi] = (t || '00:00').split(':').map(Number); return Date.UTC(y, m - 1, dd, h, mi); };
+const wallStr = ms => new Date(ms).toISOString().slice(0, 16);
+function occAt(s, rep, n){ if (!rep) return n === 0 ? s : null; const [k, u] = REP[rep]; if (u === 'd') return s + n * k * 864e5;
+  const d = new Date(s), r = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n * k, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()));
+  return r.getUTCDate() === d.getUTCDate() ? r.getTime() : null; } // e.g. the 31st is skipped in shorter months, like Apple
+function occList(e, from, to){ const s = wallMs(e.start), out = [];
+  if (!e.repeat) { if (s >= from && s <= to) out.push(s); return out; }
+  const until = e.until ? wallMs(e.until + 'T23:59') : Infinity, [k, u] = REP[e.repeat];
+  let n = 0; if (from > s) { const a = new Date(s), b = new Date(from); n = Math.max(0, u === 'd' ? Math.floor((from - s) / (k * 864e5)) : Math.floor(((b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth()) / k) - 1); }
+  for (let i = 0; i < 1000; i++, n++) { const o = occAt(s, e.repeat, n); if (o === null) continue; if (o > to || o > until) break; if (o >= from) out.push(o); }
+  return out; }
+/* Next alert strictly after `after` (a real instant). toInst turns wall ms into a real instant; nowWall is `after` as wall ms. */
+function nextAlert(e, after, nowWall, toInst){ const al = [e.alert1, e.alert2].filter(a => a !== null && a !== undefined); if (!al.length) return null;
+  const max = Math.max(...al), min = Math.min(...al); let best = null;
+  for (const o of occList(e, nowWall + min * 60e3 - 864e5, nowWall + max * 60e3 + 400 * 864e5)) for (const a of al) {
+    const at = toInst(o - a * 60e3); if (at > after && (!best || at < best.at)) best = {at, occ:o, alert:a}; }
+  return best; }
+const localInst = w => { const d = new Date(w); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()).getTime(); };
+const nowWallLocal = () => { const n = new Date(); return Date.UTC(n.getFullYear(), n.getMonth(), n.getDate(), n.getHours(), n.getMinutes(), n.getSeconds()); };
+/* Occurrences of all events between two days, as event-like objects with that day's date. */
+function eventsIn(fromDay, toDay){ const from = wallMs(fromDay + 'T00:00'), to = wallMs(toDay + 'T23:59'), out = [];
+  for (const e of S.events) for (const o of occList(e, from, to)) { const day = wallStr(o).slice(0, 10), shift = o - wallMs(e.start);
+    out.push({...e, day, start:wallStr(o), end:e.end ? wallStr(wallMs(e.end) + shift) : '', occ:o}); }
+  return out.sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0); }
+const ALERTS_T = [[0, 'At time of event'], [5, '5 minutes before'], [10, '10 minutes before'], [15, '15 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before'], [2880, '2 days before'], [10080, '1 week before']];
+const ALERTS_D = [[-540, 'On the day (09:00)'], [900, '1 day before (09:00)'], [2340, '2 days before (09:00)'], [9540, '1 week before (09:00)']];
+const alertName = (a, all) => ((all ? ALERTS_D : ALERTS_T).find(x => x[0] === a) || [0, a + ' min before'])[1];
 
 /* ---------- Supabase ---------- */
 if (!C.supabaseUrl || /YOUR-/.test(C.supabaseUrl) || !window.supabase) { gate('setup'); return; }
 const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:false}});
 const q = async p => { const {data, error} = await p; if (error) throw error; return data; };
 
+/* ---------- several people on one device (shared iPad) ----------
+   Each person signs in once; their session is kept here so switching is one tap, no password. */
+const ACC = 'hjem.accounts', SBKEY = 'sb-' + new URL(C.supabaseUrl).hostname.split('.')[0] + '-auth-token';
+const accounts = () => store.get(ACC, {});
+function keepAccount(s){ if (!s || !s.user) return; const a = accounts(), old = a[s.user.id] || {};
+  a[s.user.id] = {email:s.user.email || old.email || '', name:old.name || '', at:s.access_token, rt:s.refresh_token, used:old.used || Date.now()}; store.set(ACC, a); }
+function forgetAccount(id){ const a = accounts(); delete a[id]; store.set(ACC, a); }
+function nameAccount(id, name){ const a = accounts(); if (a[id] && name) { a[id].name = name; a[id].used = Date.now(); store.set(ACC, a); } }
+sb.auth.onAuthStateChange((ev, s) => { if (s && (ev === 'SIGNED_IN' || ev === 'TOKEN_REFRESHED' || ev === 'INITIAL_SESSION')) keepAccount(s); });
+async function switchTo(id){ const a = accounts()[id]; if (!a || id === S.meId) { closeSheet(); return; }
+  toast('Switching to ' + (a.name || a.email) + '…');
+  const {error} = await sb.auth.setSession({access_token:a.at, refresh_token:a.rt});
+  if (error) { forgetAccount(id); toast((a.name || 'They') + ' needs to sign in again on this device'); setTimeout(addPerson, 1200); return; }
+  location.reload(); }
+function addPerson(){ // leave the current person signed in (saved above) and show the sign-in screen for someone else
+  try { localStorage.removeItem(SBKEY); } catch (e) {} store.set('hjem.adding', 1); location.reload(); }
+function whoSheet(){ const a = accounts(), ids = Object.keys(a).sort((x, y) => (a[x].name || '').localeCompare(a[y].name || ''));
+  sheet(`<h3>Who’s using Hjem?</h3><div class="who">${ids.map(id => `<button class="${id === S.meId ? 'me' : ''}" data-switchto="${esc(id)}" aria-label="${esc(a[id].name || a[id].email)}${id === S.meId ? ' (using now)' : ''}">${S.ps[id] ? avi(id, 72) : `<span class="av ini" style="width:72px;height:72px;background:${esc(colorOf(id))};font-size:29px">${esc((a[id].name || a[id].email || '?')[0].toUpperCase())}</span>`}<span>${esc(a[id].name || a[id].email)}</span>${id === S.meId ? '<span class="small mute">Using now</span>' : ''}</button>`).join('')}
+    <button class="add" data-act="addPerson"><span class="av" style="width:72px;height:72px">+</span><span>Add person</span><span class="small mute">to this device</span></button></div>
+    <button class="btn ghost" data-act="settings" style="width:100%">${esc(first(S.meId))}’s settings</button>`); }
+
 async function w(fn, ok){ try { await fn(); if (ok) toast(ok); return true; }
   catch (e) { toast('Couldn’t save — ' + ((e && e.message) || 'try again')); return false; } }
 
 const T = {
-  events: async () => { S.events = (await q(sb.from('events').select('*').order('start_at').limit(600))).map(e => ({id:e.id, title:e.title, day:e.day, start:e.start_at, end:e.end_at || '', allDay:e.all_day, note:e.note || '', source:e.source, by:e.created_by})); },
+  events: async () => { S.events = (await q(sb.from('events').select('*').order('start_at').limit(600))).map(e => ({id:e.id, title:e.title, day:e.day, start:e.start_at, end:e.end_at || '', allDay:e.all_day, note:e.note || '', source:e.source, by:e.created_by,
+    alert1:e.alert1 ?? null, alert2:e.alert2 ?? null, repeat:e.repeat || null, until:e.repeat_until || null, ics:e.ics_token || ''})); },
   reminders: async () => { S.rem = (await q(sb.from('reminders').select('*').order('due').limit(300))).map(r => ({id:r.id, text:r.text, day:r.day, due:r.due, done:r.done, by:r.created_by})); },
   messages: async () => { S.msgs = (await q(sb.from('messages').select('*').order('created_at', {ascending:false}).limit(200))).map(m => ({id:m.id, text:m.body, recipe:m.recipe || null, by:m.created_by, at:Date.parse(m.created_at)})).reverse(); },
   stories: async () => {
@@ -80,7 +138,10 @@ const T = {
     .map(l => ({id:l.id, title:l.title, to:l.assigned_to, due:l.due_day, by:l.created_by, at:Date.parse(l.created_at), upd:Date.parse(l.updated_at)})); },
   shopping_items: async () => { S.items = (await q(sb.from('shopping_items').select('*').order('created_at').limit(2000)))
     .map(i => ({id:i.id, list:i.list_id, name:i.name, qty:i.qty || '', src:i.source || '', done:i.done, doneBy:i.done_by, by:i.created_by})); },
-  profiles: async () => { S.ps = {}; (await q(sb.from('profiles').select('*'))).forEach(p => S.ps[p.id] = p); },
+  profiles: async () => { S.ps = {}; (await q(sb.from('profiles').select('*'))).forEach(p => S.ps[p.id] = p);
+    if (Date.now() - (avUrl.__t || 0) > 3 * 864e5) { for (const k in avUrl) delete avUrl[k]; avUrl.__t = Date.now(); } // signed links last 7 days; renew well before
+    const need = Object.values(S.ps).map(p => p.avatar_path).filter(p => p && !avUrl[p]);
+    if (need.length) { try { (await q(sb.storage.from('avatars').createSignedUrls(need, 7 * 864e2))).forEach(x => { if (x.signedUrl) avUrl[x.path] = x.signedUrl; }); } catch (e) { console.warn('avatars', e); } } },
   family: async () => { S.family = (await q(sb.from('family').select('email').order('added_at'))).map(f => f.email); }
 };
 async function load(t){ try { await T[t](); } catch (e) { console.warn(t, e); } schedule(); }
@@ -100,7 +161,9 @@ function gate(kind, extra){
       <input type="password" name="p" required minlength="8" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${up ? 'Choose a password (8+ characters)' : 'Password'}">
       <button class="btn">${up ? 'Create account' : 'Sign in'}</button>
       <button type="button" class="btn ghost" id="gSw">${up ? 'I already have an account' : 'New here? Create an account'}</button></form>
-      ${up ? '' : '<p class="mute small">Forgot your password? Ask whoever set up Hjem to reset it.</p>'}`);
+      ${up ? '' : '<p class="mute small">Forgot your password? Ask whoever set up Hjem to reset it.</p>'}
+      ${Object.keys(accounts()).length ? `<p class="mute small" style="margin-top:6px">${store.get('hjem.adding', 0) ? 'Adding someone to this device. ' : ''}Already signed in here:</p><div class="row2" style="justify-content:center">${Object.entries(accounts()).map(([id, a]) => `<button class="btn ghost sm" data-gsw="${esc(id)}">Continue as ${esc(a.name || a.email)}</button>`).join('')}</div>` : ''}`);
+    document.querySelectorAll('[data-gsw]').forEach(x => x.onclick = () => switchTo(x.dataset.gsw));
     $('#gSw').onclick = () => gate('email', up ? 'signin!' : 'signup');
     $('#gF').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target), em = String(f.get('e')).trim().toLowerCase(), pw = String(f.get('p'));
       const b = e.target.querySelector('.btn'); b.disabled = true; b.textContent = up ? 'Creating…' : 'Signing in…'; store.set('hjem.email', em);
@@ -125,11 +188,14 @@ async function enter(session){
   if (!ok && !bad) { try { ok = await q(sb.rpc('claim_family')); } catch (e) { ok = false; } } // first person in starts the family
   if (!ok) return gate('notfamily', bad ? 'badlink' : '');
   await loadAll();
+  keepAccount(session); store.set('hjem.adding', 0);
+  lastRead = store.get('hjem.read.' + S.meId, Object.keys(accounts()).length > 1 ? 0 : lastRead); // unread count per person
   if (!S.ps[S.meId] || !S.ps[S.meId].name) return gate('name');
+  nameAccount(S.meId, S.ps[S.meId].name);
   start();
 }
 function start(){
-  $('#gate').hidden = true; if (started) return; started = true;
+  $('#gate').hidden = true; nameAccount(S.meId, (S.ps[S.meId] || {}).name); if (started) return; started = true;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw', e));
   const ch = sb.channel('hjem');
   ['events', 'reminders', 'messages', 'stories', 'story_comments', 'story_likes', 'event_invites', 'meals', 'profiles', 'family', 'shopping_lists', 'shopping_items'].forEach(t => ch.on('postgres_changes', {event:'*', schema:'public', table:t}, () => soon(t)));
@@ -167,9 +233,9 @@ function renderAll(){ header(); stories(); today(); plan(); chat(); food(); if (
 
 function header(){ const d = new Date();
   $('#hd').innerHTML = `${esc(d.toLocaleDateString('en-GB', {weekday:'long'}))}<br><b style="color:var(--ink)">${esc(d.toLocaleDateString('en-GB', {day:'numeric', month:'long'}))}</b>`;
-  $('#meAv').innerHTML = `<button data-act="settings" aria-label="Your profile">${avi(S.meId, 38)}</button>`;
+  $('#meAv').innerHTML = `<button data-act="who" aria-label="${Object.keys(accounts()).length > 1 ? 'Switch person or open your settings' : 'Your profile'}">${avi(S.meId, 38)}</button>`;
   const h = d.getHours(), g = h < 5 ? 'Good night' : h < 11 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  $('#greet').textContent = `${g}, ${first(S.meId)}`; }
+  $('#greet').textContent = `${g}, ${first(S.meId)}`; $('#clock').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 
 const live = () => { const n = Date.now(); return S.stories.filter(s => s.expiresAt > n); };
 function groups(){ const g = new Map(); live().sort((a, b) => a.at - b.at).forEach(s => { if (!g.has(s.by)) g.set(s.by, []); g.get(s.by).push(s); });
@@ -182,8 +248,12 @@ function stories(){ const gs = groups();
     (gs.length ? '' : `<div class="mute small" style="align-self:center;padding-left:4px;max-width:200px">Snaps vanish 8 hours after they're posted.</div>`); }
 
 function evRow(e, showDay){ const t = e.allDay ? 'All day' : hm(e.start); const end = !e.allDay && e.end ? hm(e.end) : '';
-  return `<button class="item glass" data-ev="${esc(e.id)}"><span class="time">${esc(t)}${showDay ? `<small>${esc(fmtD(e.day, {weekday:'short', day:'numeric'}))}</small>` : end ? `<small>${esc(end)}</small>` : ''}</span><span class="grow"><span class="ttl">${esc(e.title)}</span>${e.note ? `<br><span class="mute small">${esc(e.note)}</span>` : ''}</span>${invitesFor(e.id).some(x => x.user_id === S.meId && x.status === 'going') ? '<span class="tag st-going">Going</span>' : invitesFor(e.id).length ? `<span class="tag">${invitesFor(e.id).length + 1} people</span>` : ''}${e.source === 'ios' ? '<span class="tag">iPhone</span>' : ''}</button>`; }
+  return `<button class="item glass" data-ev="${esc(e.id)}"><span class="time">${esc(t)}${showDay ? `<small>${esc(fmtD(e.day, {weekday:'short', day:'numeric'}))}</small>` : end ? `<small>${esc(end)}</small>` : ''}</span><span class="grow"><span class="ttl">${esc(e.title)}</span>${e.repeat ? ` <span class="ico" title="${esc(REPN[e.repeat])}" aria-label="${esc(REPN[e.repeat])}">${ICO.rep}</span>` : ''}${e.alert1 !== null && e.alert1 !== undefined ? ` <span class="ico" aria-label="Has alert">${ICO.bell}</span>` : ''}${e.note ? `<br><span class="mute small">${esc(e.note)}</span>` : ''}</span>${invitesFor(e.id).some(x => x.user_id === S.meId && x.status === 'going') ? '<span class="tag st-going">Going</span>' : invitesFor(e.id).length ? `<span class="tag">${invitesFor(e.id).length + 1} people</span>` : ''}${e.source === 'ios' ? '<span class="tag">iPhone</span>' : ''}</button>`; }
 function remRow(r){ return `<div class="item glass ${r.done ? 'done' : ''}"><button class="chk ${r.done ? 'done' : ''}" data-rem="${esc(r.id)}" aria-label="Mark done"></button><span class="grow"><span class="ttl">${esc(r.text)}</span><br><span class="mute small">${esc(r.due ? fmtD(r.day) + ' · ' + hm(r.due) : 'No time set')}${r.by && r.by !== S.meId ? ' · from ' + esc(first(r.by)) : ''}</span></span><button class="x" data-delrem="${esc(r.id)}" aria-label="Delete">&#x2715;</button></div>`; }
+const ICO = {rep:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>',
+  cal:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg>',
+  dl:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  bell:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/></svg>'};
 const fork = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--coral)" stroke-width="2" stroke-linecap="round"><path d="M7 3v7M5 3v4.5a2 2 0 0 0 4 0V3M7 10v11M17 21V3c-2.2 1.5-3 4.5-3 8h3"/></svg>';
 
 function today(){ const wx = S.weather;
@@ -191,7 +261,7 @@ function today(){ const wx = S.weather;
     <div class="days">${wx.days.slice(0, 5).map(d => `<div class="day" aria-label="${esc((d.date === tkey() ? 'Today' : fmtD(d.date, {weekday:'long'})) + ': ' + WN[d.kind] + ', high ' + Math.round(d.hi) + ', low ' + Math.round(d.lo))}"><b>${esc(d.date === tkey() ? 'Today' : fmtD(d.date, {weekday:'short'}))}</b>${wxIcon(d.kind)}<span><b>${esc(Math.round(d.hi))}°</b> <span class="lo">${esc(Math.round(d.lo))}°</span></span></div>`).join('')}</div></div>`
     : `<div class="card glass wx"><div><div class="ttl">Weather</div><div class="mute small">Loading the forecast…</div></div>${wxIcon('partly')}</div>`;
   const n = new Date(), now = dkey(n), nowS = now + 'T' + pad(n.getHours()) + ':' + pad(n.getMinutes());
-  const up = S.events.filter(e => e.day > now || (e.day === now && (e.allDay || (e.end || e.start) >= nowS))).slice(0, 4);
+  const up = eventsIn(now, addDays(now, 90)).filter(e => e.day > now || e.allDay || (e.end || e.start) >= nowS).slice(0, 4);
   $('#nextUp').innerHTML = up.length ? up.map(e => evRow(e, true)).join('') : `<div class="empty glass">Nothing coming up. <button class="lk" data-act="newEv">Add an event</button></div>`;
   const pend = myPending(); $('#invites').hidden = !pend.length;
   $('#invList').innerHTML = pend.map(e => `<div class="item glass"><button class="grow" data-ev="${esc(e.id)}" style="text-align:left"><span class="ttl">${esc(e.title)}</span><br><span class="mute small">${esc(fmtD(e.day, {weekday:'short', day:'numeric', month:'short'}))} · ${esc(e.allDay ? 'All day' : hm(e.start))} · from ${esc(first(e.by))}</span></button><button class="btn sm" data-rsvp="${esc(e.id)}|going">Going</button><button class="btn ghost sm" data-rsvp="${esc(e.id)}|no">No</button></div>`).join('');
@@ -204,12 +274,12 @@ function today(){ const wx = S.weather;
 
 function plan(){ const [y, mo] = S.month.split('-').map(Number); const f = new Date(y, mo - 1, 1); const off = (f.getDay() + 6) % 7; const start = new Date(y, mo - 1, 1 - off);
   $('#monL').textContent = f.toLocaleDateString('en-GB', {month:'long', year:'numeric'});
-  const evD = new Set(S.events.map(e => e.day)), reD = new Set(S.rem.filter(r => !r.done).map(r => r.day));
+  const evD = new Set(eventsIn(dkey(start), addDays(dkey(start), 42)).map(e => e.day)), reD = new Set(S.rem.filter(r => !r.done).map(r => r.day));
   let h = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="wd">${d}</div>`).join('');
   for (let i = 0; i < 42; i++) { const d = new Date(start); d.setDate(start.getDate() + i); const k = dkey(d); if (i >= 35 && d.getMonth() !== mo - 1) break;
     h += `<button class="cell ${d.getMonth() !== mo - 1 ? 'out' : ''} ${k === tkey() ? 'today' : ''} ${k === S.sel ? 'sel' : ''}" data-day="${k}">${d.getDate()}<span class="dots">${evD.has(k) ? '<i></i>' : ''}${reD.has(k) ? '<i class="r"></i>' : ''}</span></button>`; }
   $('#grid').innerHTML = h; $('#selL').textContent = S.sel === tkey() ? 'Today' : fmtD(S.sel, {weekday:'long', day:'numeric', month:'long'});
-  const ev = S.events.filter(e => e.day === S.sel), rm = S.rem.filter(r => r.day === S.sel);
+  const ev = eventsIn(S.sel, S.sel), rm = S.rem.filter(r => r.day === S.sel);
   $('#agenda').innerHTML = (ev.map(e => evRow(e)).join('') + rm.map(remRow).join('')) || `<div class="empty glass">A free day.</div>`;
   const all = S.rem.filter(r => !r.done); $('#remAll').innerHTML = all.length ? all.map(remRow).join('') : `<div class="empty glass">No open reminders.</div>`; }
 
@@ -238,7 +308,7 @@ async function sendRecipe(d){ const recipe = {title:d.title, minutes:d.minutes, 
   if (await w(() => q(sb.from('messages').insert({body:'Recipe: ' + d.title, recipe})), 'Sent to the family chat')) load('messages'); }
 async function shareOut(d){ const text = recipeText(d); try { if (navigator.share) { await navigator.share({title:d.title, text}); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text); toast('Recipe copied'); } catch (e) { toast('Couldn’t share from here'); } }
-function markRead(){ const l = S.msgs[S.msgs.length - 1]; if (l && l.at > lastRead) { lastRead = l.at; store.set('hjem.read', lastRead); } }
+function markRead(){ const l = S.msgs[S.msgs.length - 1]; if (l && l.at > lastRead) { lastRead = l.at; store.set('hjem.read.' + S.meId, lastRead); } }
 
 function dayOpts(sel){ let o = ''; for (let i = 0; i < 7; i++) { const k = addDays(tkey(), i); o += `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(i === 0 ? 'Tonight' : fmtD(k, {weekday:'long'}))}</option>`; } return o; }
 /* ---------- food: dinner week ---------- */
@@ -411,20 +481,40 @@ async function removeStory(s){ try { await sb.storage.from('snaps').remove([s.pa
 /* ---------- sheets ---------- */
 function sheet(h, mount){ const sh = $('#ov .sheet'), wasOn = $('#ov').classList.contains('on'), keep = wasOn ? sh.scrollTop : 0; $('#sheetBody').innerHTML = h; $('#ov').classList.add('on'); sh.scrollTop = keep; mount && mount($('#sheetBody')); if (!wasOn) setTimeout(() => { const f = $('#sheetX'); f && f.focus({preventScroll:true}); }, 50); }
 function closeSheet(){ $('#ov').classList.remove('on'); $('#sheetBody').innerHTML = ''; S.openList = null; }
-function eventForm(){ sheet(`<h3>New event</h3><form class="form" id="fEv"><label>What<input name="title" required maxlength="120" placeholder="Swimming lessons"></label><label>Day<input type="date" name="day" value="${S.sel}" required></label>
-  <label class="row"><input type="checkbox" name="all"> All day</label><div class="two"><label>Starts<input type="time" name="st" value="17:00"></label><label>Ends<input type="time" name="en" value="18:00"></label></div>
-  <label>Note<input name="note" maxlength="200" placeholder="Optional"></label>
-  ${others().length ? `<div class="form"><span style="font-size:14px;font-weight:700">Invite</span><div class="chips">${others().map(id => `<button type="button" class="chip" data-inv="${esc(id)}">${esc(nm(id))}</button>`).join('')}</div></div>` : ''}
-  <button class="btn">Add to family calendar</button></form>`, b => {
-  $('#fEv', b).onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target), all = !!f.get('all'), day = f.get('day');
-    const d = {title:String(f.get('title')).trim(), day, start_at:day + 'T' + (all ? '00:00' : (f.get('st') || '00:00')), end_at:all || !f.get('en') ? null : day + 'T' + f.get('en'), all_day:all, note:String(f.get('note') || '').trim() || null};
+function eventForm(id){ const ex = id ? S.events.find(x => x.id === id) : null;
+  const v = ex ? {title:ex.title, day:ex.day, all:ex.allDay, st:hm(ex.start) || '17:00', en:hm(ex.end) || '', note:ex.note, a1:ex.alert1, a2:ex.alert2, rep:ex.repeat || '', until:ex.until || ''}
+    : {title:'', day:S.sel, all:false, st:'17:00', en:'18:00', note:'', a1:null, a2:null, rep:'', until:''};
+  const alertOpts = (sel, all) => `<option value="">None</option>` + (all ? ALERTS_D : ALERTS_T).map(([m, l]) => `<option value="${m}" ${sel === m ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  sheet(`<h3>${ex ? 'Edit event' : 'New event'}</h3><form class="form" id="fEv"><label>What<input name="title" required maxlength="120" placeholder="Swimming lessons" value="${esc(v.title)}"></label><label>Day<input type="date" name="day" value="${esc(v.day)}" required></label>
+  <label class="row"><input type="checkbox" name="all" ${v.all ? 'checked' : ''}> All day</label><div class="two" id="evTimes" ${v.all ? 'hidden' : ''}><label>Starts<input type="time" name="st" value="${esc(v.st)}"></label><label>Ends<input type="time" name="en" value="${esc(v.en)}"></label></div>
+  <div class="two"><label>Repeat<select name="rep"><option value="">Never</option>${Object.entries(REPN).map(([k, l]) => `<option value="${k}" ${v.rep === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label id="evUntil" ${v.rep ? '' : 'hidden'}>End repeat<input type="date" name="until" value="${esc(v.until)}" aria-describedby="untilHint"></label></div>
+  <p class="mute small" id="untilHint" style="margin:-6px 2px 0" ${v.rep ? '' : 'hidden'}>Leave “End repeat” empty to repeat forever.</p>
+  <div class="two"><label>Alert<select name="a1">${alertOpts(v.a1, v.all)}</select></label><label id="evA2" ${v.a1 === null ? 'hidden' : ''}>Second alert<select name="a2">${alertOpts(v.a2, v.all)}</select></label></div>
+  <label>Note<input name="note" maxlength="200" placeholder="Optional" value="${esc(v.note)}"></label>
+  ${!ex && others().length ? `<div class="form"><span style="font-size:14px;font-weight:700">Invite</span><div class="chips">${others().map(id => `<button type="button" class="chip" data-inv="${esc(id)}">${esc(nm(id))}</button>`).join('')}</div></div>` : ''}
+  <p class="mute small" style="margin:0">Alerts go as phone notifications to whoever added the event and anyone invited (unless they said no).</p>
+  <button class="btn">${ex ? 'Save changes' : 'Add to family calendar'}</button></form>`, b => {
+  const fm = $('#fEv', b), el = n => fm.elements.namedItem(n); let wasAll = v.all;
+  const sync = () => { const all = el('all').checked, rep = el('rep').value; $('#evTimes', b).hidden = all; $('#evUntil', b).hidden = $('#untilHint', b).hidden = !rep;
+    if (all !== wasAll) { wasAll = all; el('a1').innerHTML = alertOpts(null, all); el('a2').innerHTML = alertOpts(null, all); } // all-day events have different alert choices
+    $('#evA2', b).hidden = !el('a1').value; if (!el('a1').value) el('a2').value = ''; };
+  el('all').onchange = sync; el('rep').onchange = sync; el('a1').onchange = sync;
+  fm.onsubmit = async e => { e.preventDefault(); const f = new FormData(fm), all = !!f.get('all'), day = f.get('day'), num = x => x === '' || x === null ? null : Number(x);
+    const rep = f.get('rep') || null, until = rep && f.get('until') ? f.get('until') : null;
+    if (until && until < day) { toast('“End repeat” is before the first day'); return; }
+    const d = {title:String(f.get('title')).trim(), day, start_at:day + 'T' + (all ? '00:00' : (f.get('st') || '00:00')), end_at:all || !f.get('en') ? null : day + 'T' + f.get('en'), all_day:all, note:String(f.get('note') || '').trim() || null,
+      alert1:num(f.get('a1')), alert2:num(f.get('a1')) === null ? null : num(f.get('a2')), repeat:rep, repeat_until:until};
+    if (d.alert2 !== null && d.alert2 === d.alert1) d.alert2 = null;
+    const na = nextAlert({start:d.start_at, repeat:rep, until, alert1:d.alert1, alert2:d.alert2}, Date.now(), nowWallLocal(), localInst); d.next_alert_at = na ? new Date(na.at).toISOString() : null;
     const inv = [...b.querySelectorAll('[data-inv].on')].map(x => x.dataset.inv);
-    const ok = await w(async () => { const ev = await q(sb.from('events').insert(d).select('id').single());
-      if (inv.length) await q(sb.from('event_invites').insert(inv.map(u => ({event_id:ev.id, user_id:u})))); }, inv.length ? 'Added and invites sent' : 'Added to the calendar');
+    const ok = ex ? await w(() => q(sb.from('events').update(d).eq('id', ex.id)), 'Event saved')
+      : await w(async () => { const ev = await q(sb.from('events').insert(d).select('id').single());
+        if (inv.length) await q(sb.from('event_invites').insert(inv.map(u => ({event_id:ev.id, user_id:u})))); }, inv.length ? 'Added and invites sent' : 'Added to the calendar');
     if (ok) { S.sel = day; S.month = day.slice(0, 7); closeSheet(); load('events'); load('event_invites'); } }; }); }
 const others = () => Object.keys(S.ps).filter(id => id !== S.meId && S.ps[id].name);
 const invitesFor = eid => S.invites.filter(x => x.event_id === eid);
-const myPending = () => S.invites.filter(x => x.user_id === S.meId && x.status === 'pending').map(x => S.events.find(e => e.id === x.event_id)).filter(e => e && e.day >= tkey());
+const myPending = () => S.invites.filter(x => x.user_id === S.meId && x.status === 'pending').map(x => S.events.find(e => e.id === x.event_id)).filter(e => e && (e.day >= tkey() || (e.repeat && (!e.until || e.until >= tkey()))));
 const ST = {going:'Going', no:'Can’t make it', pending:'Invited'};
 function remForm(){ const n = new Date(Date.now() + 3600e3); sheet(`<h3>New reminder</h3><form class="form" id="fRe"><label>Remind us to<input name="text" required maxlength="140" placeholder="Pack gym bag"></label>
   <div class="two"><label>Day<input type="date" name="day" value="${S.tab === 'plan' ? S.sel : tkey()}"></label><label>Time<input type="time" name="t" value="${pad(n.getHours())}:00"></label></div><button class="btn">Save reminder</button>
@@ -432,13 +522,31 @@ function remForm(){ const n = new Date(Date.now() + 3600e3); sheet(`<h3>New remi
   $('#fRe', b).onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target), day = f.get('day') || tkey();
     if (await w(() => q(sb.from('reminders').insert({text:String(f.get('text')).trim(), day, due:day + 'T' + (f.get('t') || '09:00')})), 'Reminder saved')) { closeSheet(); load('reminders'); } }; }); }
 function evDetail(id){ const e = S.events.find(x => x.id === id); if (!e) return;
-  sheet(`<h3>${esc(e.title)}</h3><p class="ttl" style="margin:0 0 6px">${esc(fmtD(e.day, {weekday:'long', day:'numeric', month:'long'}))} · ${esc(e.allDay ? 'All day' : hm(e.start) + (e.end ? '–' + hm(e.end) : ''))}</p>
+  const nx = e.repeat ? eventsIn(tkey(), addDays(tkey(), 400)).find(x => x.id === e.id) : null, al = [e.alert1, e.alert2].filter(a => a !== null && a !== undefined);
+  sheet(`<h3>${esc(e.title)}</h3><p class="ttl" style="margin:0 0 6px">${esc(fmtD(nx ? nx.day : e.day, {weekday:'long', day:'numeric', month:'long'}))} · ${esc(e.allDay ? 'All day' : hm(e.start) + (e.end ? '–' + hm(e.end) : ''))}${nx ? ' <span class="mute small">(next)</span>' : ''}</p>
+  ${e.repeat ? `<p class="mute" style="margin:0 0 4px">${ICO.rep} ${esc(REPN[e.repeat])} since ${esc(fmtD(e.day, {day:'numeric', month:'short', year:'numeric'}))}${e.until ? ', until ' + esc(fmtD(e.until, {day:'numeric', month:'short', year:'numeric'})) : ''}</p>` : ''}
+  ${al.length ? `<p class="mute" style="margin:0 0 4px">${ICO.bell} ${esc(al.map(a => alertName(a, e.allDay)).join(' and '))}</p>` : ''}
   ${e.note ? `<p class="mute">${esc(e.note)}</p>` : ''}<p class="mute small">${e.source === 'ios' ? 'Synced from the iPhone calendar' : 'Added by ' + esc(e.by === S.meId ? 'you' : first(e.by))}</p>
   ${(() => { const iv = invitesFor(e.id), mine = iv.find(x => x.user_id === S.meId); const uninv = others().filter(id => !iv.some(x => x.user_id === id) && id !== e.by);
     return (iv.length ? `<h2 style="margin:16px 0 8px">Invited</h2><div class="list">${iv.map(x => `<div class="item glass">${avi(x.user_id, 30)}<span class="grow">${esc(x.user_id === S.meId ? 'You' : nm(x.user_id))}</span><span class="tag st-${esc(x.status)}">${esc(ST[x.status] || x.status)}</span></div>`).join('')}</div>` : '')
     + (mine ? `<div class="acts"><button class="btn ${mine.status === 'going' ? '' : 'ghost'}" data-rsvp="${esc(e.id)}|going">Going</button><button class="btn ${mine.status === 'no' ? '' : 'ghost'}" data-rsvp="${esc(e.id)}|no">Can’t make it</button></div>` : '')
     + (uninv.length ? `<div class="chips" style="margin-top:12px">${uninv.map(id => `<button class="chip" data-invite="${esc(e.id)}|${esc(id)}">+ Invite ${esc(first(id))}</button>`).join('')}</div>` : ''); })()}
-  <div class="acts"><button class="btn ghost" data-delev="${esc(e.id)}">Delete event</button></div>`); }
+  <div class="acts" style="flex-wrap:wrap">${e.source === 'ios' ? '' : `<button class="btn" data-editev="${esc(e.id)}">Edit</button>`}${e.ics ? `<button class="btn ghost" data-addcal="${esc(e.id)}">Add to my calendar</button>` : ''}<button class="btn ghost" data-delev="${esc(e.id)}">${e.repeat ? 'Delete all repeats' : 'Delete event'}</button></div>`); }
+/* ---------- add an event to Apple / Google / other calendars ---------- */
+function icsUrl(e, dl){ return `${C.supabaseUrl}/functions/v1/ics?e=${encodeURIComponent(e.id)}&t=${encodeURIComponent(e.ics)}${dl ? '&dl=1' : ''}`; }
+function googleUrl(e){ const st = s => s.replace(/[-:]/g, '').slice(0, 13) + '00', dy = s => s.slice(0, 10).replace(/-/g, '');
+  const end = e.end && e.end > e.start ? e.end : wallStr(wallMs(e.start) + 3600e3);
+  const p = new URLSearchParams({action:'TEMPLATE', text:e.title, dates:e.allDay ? `${dy(e.start)}/${dy(addDays(e.day, 1))}` : `${st(e.start)}/${st(end)}`});
+  if (!e.allDay) p.set('ctz', 'Europe/Oslo'); if (e.note) p.set('details', e.note);
+  if (e.repeat) p.set('recur', 'RRULE:' + {daily:'FREQ=DAILY', weekly:'FREQ=WEEKLY', biweekly:'FREQ=WEEKLY;INTERVAL=2', monthly:'FREQ=MONTHLY', yearly:'FREQ=YEARLY'}[e.repeat] + (e.until ? ';UNTIL=' + dy(e.until) : ''));
+  return 'https://calendar.google.com/calendar/render?' + p.toString(); }
+function addCalSheet(id){ const e = S.events.find(x => x.id === id); if (!e) return;
+  const opt = (href, title, sub, ico) => `<a class="lst glass calopt" href="${esc(href)}" target="_blank" rel="noopener">${ico}<span class="grow"><span class="ttl">${esc(title)}</span><br><span class="mute small">${esc(sub)}</span></span><span class="lk">Open</span></a>`;
+  sheet(`<h3>Add to my calendar</h3><p class="mute small" style="margin:-8px 0 12px">${esc(e.title)}${e.repeat ? ' · ' + esc(REPN[e.repeat].toLowerCase()) : ''}${[e.alert1, e.alert2].some(a => a !== null && a !== undefined) ? ' · with alerts' : ''}</p>
+    <div class="list">${opt(icsUrl(e), 'Apple Calendar', 'iPhone, iPad or Mac — opens the event, then tap “Add to Calendar”', ICO.cal)}
+    ${opt(googleUrl(e), 'Google Calendar', 'Opens Google Calendar with the event filled in', ICO.cal)}
+    ${opt(icsUrl(e, true), 'Other calendars (.ics file)', 'Outlook and others — download the file and open it', ICO.dl)}</div>
+    <p class="mute small" style="margin:12px 2px 0">This adds a copy. Changes made later in Hjem won’t update the copy in your calendar.</p>`); }
 const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const isiOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 async function pushState(){
@@ -469,10 +577,16 @@ async function settings(focus){ const me = S.ps[S.meId] || {}; const mode = stor
     denied:`<p class="mute small">Notifications are blocked for Hjem. Allow them in iPhone Settings → Notifications → Hjem, then come back here.</p>`,
     homescreen:`<p class="mute small">On iPhone, notifications work once Hjem is on your home screen: in Safari tap Share → Add to Home Screen, then open Hjem from the icon and turn them on here.</p>`,
     unsupported:`<p class="mute small">This browser can’t show notifications from Hjem.</p>`}[ps];
-  sheet(`<h3>You & your family</h3><form class="form" id="fMe"><label>Your name<input name="n" required maxlength="40" value="${esc(me.name || '')}"></label><button class="btn ghost">Save name</button></form>
+  sheet(`<h3>You & your family</h3>
+  <div class="me-photo">${avi(S.meId, 72)}<div class="grow"><b>Profile photo</b><br><span class="mute small">${me.avatar_path ? 'Shown next to your name for the family.' : 'Your initial is used until you add one.'}</span>
+    <div class="row2" style="margin-top:8px"><button class="btn sm" data-avatar="pick">${me.avatar_path ? 'Change photo' : 'Add photo'}</button>${me.avatar_path ? '<button class="btn ghost sm" data-avatar="remove">Remove</button>' : ''}</div></div></div>
+  <form class="form" id="fMe"><label>Your name<input name="n" required maxlength="40" value="${esc(me.name || '')}"></label><button class="btn ghost">Save name</button></form>
   <h2 class="sh">Look</h2><div class="seg" role="radiogroup" aria-label="Light or dark">${[['auto', 'Match phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button class="${mode === k ? 'on' : ''}" data-mode="${k}" role="radio" aria-checked="${mode === k}">${l}</button>`).join('')}</div>
   <div class="sw" role="radiogroup" aria-label="Colour">${Object.entries(ACCENTS).map(([k, [l, c]]) => `<button class="${acc === k ? 'on' : ''}" data-accent="${k}" role="radio" aria-checked="${acc === k}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}</div>
-  <h2 class="sh" id="notif">Notifications</h2>${pushUI}
+  <h2 class="sh">People on this device</h2>
+  <p class="mute small" style="margin:0 2px 10px">${Object.keys(accounts()).length > 1 ? 'Tap your picture at the top to switch person — no password needed.' : 'Sharing an iPad or computer? Add Hedda or others here once, then switch with one tap from your picture at the top.'}</p>
+  <div class="row2">${Object.keys(accounts()).length > 1 ? '<button class="btn ghost" data-act="switch">Switch person</button>' : ''}<button class="btn ghost" data-act="addPerson">Add person to this device</button></div>
+  <h2 class="sh" id="notif">Notifications</h2>${pushUI}${Object.keys(accounts()).length > 1 && ps === 'on' ? '<p class="mute small">On a shared device, notifications go to whoever turned them on last.</p>' : ''}
   <h2 class="sh">Family</h2><div class="list">${S.family.map(em => `<div class="item glass"><span class="grow">${esc(em)}</span>${em.toLowerCase() === S.email.toLowerCase() ? '<span class="tag">You</span>' : `<button class="x" data-delfam="${esc(em)}" aria-label="Remove">&#x2715;</button>`}</div>`).join('')}</div>
   <button class="btn" id="invB" style="width:100%;margin-top:12px">Invite family member</button>
   <p class="mute small">Sends a personal link by Messages, WhatsApp or AirDrop. It works once and expires after 7 days.</p>
@@ -487,11 +601,28 @@ async function settings(focus){ const me = S.ps[S.meId] || {}; const mode = stor
   $('#fFam', b).onsubmit = async e => { e.preventDefault(); const em = new FormData(e.target).get('e').trim().toLowerCase();
     if (await w(() => q(sb.from('family').insert({email:em})), 'Added — they can create an account now')) { await load('family'); settings(); } };
   $('#fPw', b).onsubmit = async e => { e.preventDefault(); const p = new FormData(e.target).get('p'); if (await w(() => q(sb.auth.updateUser({password:p})), 'Password changed')) e.target.reset(); };
-  $('#out', b).onclick = () => sb.auth.signOut().then(() => location.reload());
+  $('#out', b).onclick = async () => { // signs out on this device only; the person stays signed in on their own phone
+    const me = S.meId, next = Object.keys(accounts()).find(id => id !== me);
+    try { await sb.auth.signOut({scope:'local'}); } catch (e) {} forgetAccount(me);
+    if (next) switchTo(next); else location.reload(); };
   if (focus) { const t = $('#' + focus, b); if (t) t.scrollIntoView({block:'start'}); } }); }
 async function shrink(file){ try { const bmp = await createImageBitmap(file, {imageOrientation:'from-image'}); const sc = Math.min(1, 1440 / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
   return await new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', .85)); } catch (e) { return file; } }
+/* ---------- profile photo: cropped to a 384px square ---------- */
+async function squareJpeg(file, size){ const bmp = await createImageBitmap(file, {imageOrientation:'from-image'}); const s = Math.min(bmp.width, bmp.height);
+  const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+  x.drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, size, size);
+  return await new Promise((r, j) => c.toBlob(b => b ? r(b) : j(new Error('Couldn’t read that photo')), 'image/jpeg', .86)); }
+async function setAvatar(file){ const old = (S.ps[S.meId] || {}).avatar_path; toast('Uploading photo…');
+  try { const blob = await squareJpeg(file, 384), path = `${S.meId}/${newToken()}.jpg`;
+    await q(sb.storage.from('avatars').upload(path, blob, {contentType:'image/jpeg', upsert:false}));
+    await q(sb.from('profiles').update({avatar_path:path}).eq('id', S.meId));
+    if (old) sb.storage.from('avatars').remove([old]).catch(() => {});
+    await load('profiles'); toast('Photo updated'); if ($('#ov').classList.contains('on')) settings(); }
+  catch (e) { toast('Couldn’t update the photo — ' + ((e && e.message) || 'try again')); } }
+async function removeAvatar(){ const old = (S.ps[S.meId] || {}).avatar_path; if (!old) return;
+  if (await w(() => q(sb.from('profiles').update({avatar_path:null}).eq('id', S.meId)), 'Photo removed')) { sb.storage.from('avatars').remove([old]).catch(() => {}); await load('profiles'); settings(); } }
 async function snapPicked(file){ const blob = await shrink(file); const url = URL.createObjectURL(blob);
   sheet(`<h3>Share for 8 hours</h3><div class="form"><img class="prev" src="${url}" alt=""><input id="capIn" maxlength="140" placeholder="Add a caption"><button class="btn" id="shareB">Share with the family</button><p class="mute small" style="margin:0">It’s deleted 8 hours after posting.</p></div>`, b => {
   $('#shareB', b).onclick = async ev => { ev.target.disabled = true; ev.target.textContent = 'Sharing…';
@@ -528,6 +659,10 @@ document.addEventListener('click', async e => { const t = e.target.closest('butt
   if (D.ev) return evDetail(D.ev);
   if (D.rem) { const r = S.rem.find(x => x.id === D.rem); if (r && await w(() => q(sb.from('reminders').update({done:!r.done}).eq('id', r.id)))) load('reminders'); return; }
   if (D.delrem) { if (await w(() => q(sb.from('reminders').delete().eq('id', D.delrem)), 'Reminder deleted')) load('reminders'); return; }
+  if (D.editev) return eventForm(D.editev);
+  if (D.addcal) return addCalSheet(D.addcal);
+  if (D.switchto) return switchTo(D.switchto);
+  if (D.avatar) return D.avatar === 'remove' ? removeAvatar() : $('#avPick').click();
   if (D.delev) { if (await w(() => q(sb.from('events').delete().eq('id', D.delev)), 'Event deleted')) { closeSheet(); load('events'); } return; }
   if (D.delmeal) { if (await w(() => q(sb.from('meals').delete().eq('id', D.delmeal)))) load('meals'); return; }
   if (D.delfam) { if (await w(() => q(sb.from('family').delete().eq('email', D.delfam)), 'Removed')) { await load('family'); settings(); } return; }
@@ -556,6 +691,9 @@ document.addEventListener('click', async e => { const t = e.target.closest('butt
   switch (D.act) {
     case 'snap': $('#pick').value = ''; $('#pick').click(); break;
     case 'settings': settings(); break;
+    case 'who': Object.keys(accounts()).length > 1 ? whoSheet() : settings(); break;
+    case 'switch': whoSheet(); break;
+    case 'addPerson': addPerson(); break;
     case 'newEv': eventForm(); break; case 'newRem': remForm(); break;
     case 'prevM': case 'nextM': { const [y, m] = S.month.split('-').map(Number); const d = new Date(y, m - 1 + (D.act === 'nextM' ? 1 : -1), 1); S.month = d.getFullYear() + '-' + pad(d.getMonth() + 1); schedule(); break; }
     case 'ideas': getIdeas(); break;
@@ -586,6 +724,7 @@ dragClose($('#ov .sheet'), closeSheet, e => e.target.closest('.sheethd') || $('#
 dragClose($('#view'), () => closeView(), e => !e.target.closest('.vbot form, .cms'));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); if (S.view) closeView(); } if (S.view && e.key === 'ArrowRight') stepView(1); if (S.view && e.key === 'ArrowLeft') stepView(-1); });
 $('#pick').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) snapPicked(f); });
+$('#avPick').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) setAvatar(f); });
 $('#composer').addEventListener('submit', async e => { e.preventDefault(); const i = $('#msgIn'), t = i.value.trim(); if (!t) return; i.value = '';
   if (await w(() => q(sb.from('messages').insert({body:t})))) load('messages'); else i.value = t; });
 

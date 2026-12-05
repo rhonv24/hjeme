@@ -18,6 +18,16 @@ Go to **Authentication → Sign In / Providers → Email** and turn **Confirm em
 
 Optional, for dinner ideas: go to **Edge Functions → Secrets** and add `ANTHROPIC_API_KEY` (a key from console.anthropic.com).
 
+## Food: dinner, shopping lists, matpakke
+The **Food** tab has three parts:
+- **Dinner** — the week's plan. Tap a day to type a dinner or open its recipe; *Fill the empty days* asks Claude for a varied week; *Shop for the week* turns the planned recipes into a shopping list.
+- **Shopping** — lists you give to someone. They get a phone notification when a list is made for them and when it changes (edits are bundled, so they get one notification about a minute after you stop editing, not one per item). Whoever made the list hears when everything is ticked off.
+- **Matpakke** — quick packed-lunch ideas for barnehage (built-in ideas work without Claude; *New ideas from Claude* uses the `dinner` function).
+
+**Price comparison** (optional): get a free API key at kassal.app (Hobby plan: 60 calls/minute, 10 000/month), then in Supabase go to **Edge Functions → Secrets** and add `KASSALAPP_API_KEY`. Each list then shows which chain (Kiwi, Rema 1000, Meny, Extra, Spar, Joker, Oda…) is cheapest for the same products. Lookups are cached for 24 hours. Chains don't publish in-store stock, so it compares prices only.
+
+The database changes are in `supabase/migrations/` and the function code in `supabase/functions/` (both already applied to the Hjem project).
+
 ## Notifications
 Each person turns them on under their profile → Notifications, from the home-screen app (iPhone needs iOS 16.4 or later).
 They cover new messages, snaps, comments, likes, invitations/replies and due reminders. Sending is handled by the `notify` function in Supabase.

@@ -9,11 +9,29 @@ const tkey = () => dkey(new Date());
 const addDays = (k, n) => { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + n); return dkey(d); };
 const fmtD = (k, o) => new Date(k + 'T12:00').toLocaleDateString('en-GB', o || {weekday:'short', day:'numeric', month:'short'});
 const hm = s => (s || '').slice(11, 16);
-const PREFS = ['Quick (≤30 min)', 'Kid-approved', 'Vegetarian', 'Fish', 'Cosy', 'Budget', 'One-pot'];
+const PREFS = ['Quick (≤30 min)', 'Kid-approved', 'No pork', 'Vegetarian', 'Fish', 'Cosy', 'Budget', 'One-pot'];
+const LPREFS = ['No pork', 'Nut-free', 'No-cook', 'Picky eater', 'Warm (thermos)'];
+/* Simple, pork- and nut-free matpakke ideas that work without Claude. Grapes and cherry tomatoes are halved for small children. */
+const LUNCHES = [
+  {title:'Rainbow wrap', minutes:5, why:'Colourful, easy to hold, no crumbs', ingredients:['tortilla', 'cream cheese', 'chicken slices (kyllingpålegg)', 'cucumber', 'grated carrot'], steps:['Spread cream cheese on the tortilla', 'Add chicken, cucumber strips and carrot', 'Roll tightly and cut into 4 pinwheels'], tip:'Wrap in baking paper so the rolls hold their shape.'},
+  {title:'Knekkebrød with brunost and apple', minutes:3, why:'A Norwegian classic that stays crisp', ingredients:['knekkebrød', 'butter', 'brunost', 'apple'], steps:['Butter two knekkebrød and add thin brunost slices', 'Slice the apple and squeeze over a little lemon'], tip:'Lemon on the apple stops it going brown before lunch.'},
+  {title:'Mini pancakes and banana', minutes:2, why:'Use leftover weekend lapper', ingredients:['small pancakes (lapper)', 'banana', 'natural yoghurt'], steps:['Pack 3–4 cold lapper', 'Add a banana and a small pot of yoghurt to dip'], tip:'Make a double batch on Sunday and freeze them in pairs.'},
+  {title:'Bread with makrell i tomat', minutes:4, why:'Omega-3 that most kids like', ingredients:['wholegrain bread', 'makrell i tomat', 'cucumber', 'pepper'], steps:['Spread mackerel on two slices of bread', 'Add cucumber and pepper sticks on the side'], tip:'Put the mackerel slice on top so the bread stays dry.'},
+  {title:'Pasta salad', minutes:5, why:'Leftover pasta becomes tomorrow’s lunch', ingredients:['cooked pasta', 'sweetcorn', 'peas', 'chicken', 'crème fraîche dressing'], steps:['Mix cold pasta, corn, peas and chicken pieces', 'Stir in a spoon of dressing and pack with a fork'], tip:'Cook extra pasta at dinner the night before.'},
+  {title:'Egg muffins', minutes:3, why:'Bake six on Sunday, pack two a day', ingredients:['eggs', 'spinach', 'grated cheese', 'pepper'], steps:['Whisk eggs with spinach, cheese and diced pepper', 'Bake in a muffin tin at 180°C for 15 minutes', 'Pack two with bread or crackers'], tip:'They keep 3 days in the fridge.'},
+  {title:'Hummus dip box', minutes:5, why:'Dipping makes vegetables more fun', ingredients:['hummus', 'pita bread', 'pepper', 'cherry tomatoes', 'cucumber'], steps:['Spoon hummus into a small pot', 'Cut pita into triangles and vegetables into sticks', 'Halve the cherry tomatoes lengthwise'], tip:'Check the barnehage’s sesame rules — hummus contains tahini.'},
+  {title:'Cheese, crackers and grapes', minutes:3, why:'Kid-sized “lunsjbrett”', ingredients:['crackers', 'cheese (Norvegia)', 'grapes', 'carrot'], steps:['Cut cheese into cubes', 'Halve the grapes lengthwise', 'Pack with crackers and carrot sticks'], tip:'Halved grapes are much safer for under-fives.'},
+  {title:'Rundstykke with egg', minutes:4, why:'Filling and easy to eat', ingredients:['rundstykke', 'boiled egg', 'mayonnaise or butter', 'cucumber'], steps:['Slice a boiled egg', 'Fill a buttered rundstykke with egg and cucumber'], tip:'Boil several eggs at once — they keep 5 days.'},
+  {title:'Yoghurt jar with berries', minutes:3, why:'Sweet but not sugary', ingredients:['natural yoghurt', 'frozen berries', 'nut-free granola', 'knekkebrød'], steps:['Put frozen berries in the bottom of a jar', 'Add yoghurt; pack granola separately', 'Add a knekkebrød on the side'], tip:'Frozen berries thaw by lunch and keep the yoghurt cool.'},
+  {title:'Chicken and cheese sandwich', minutes:4, why:'Simple and reliable', ingredients:['bread', 'butter', 'chicken slices (kyllingpålegg)', 'cheese', 'pepper'], steps:['Make a sandwich with chicken and cheese', 'Cut into four squares', 'Add pepper strips'], tip:'Most kyllingpålegg is pork-free, but check the label.'},
+  {title:'Warm leftover soup', minutes:3, why:'Cosy on cold barnehage days', ingredients:['leftover soup or pasta', 'bread roll', 'thermos'], steps:['Fill the thermos with boiling water for 2 minutes', 'Empty it and add piping hot leftovers', 'Pack a bread roll'], tip:'Pre-heating the thermos keeps food warm until lunch.'}
+];
 const LEGACY = {'#0f7a6c':'#0f6b5f', '#2f6fb5':'#2b5a94', '#a2563c':'#8c4a32', '#6b5b95':'#5f4b86', '#8a6d1f':'#6b5418', '#3d7a3a':'#2f6a2e', '#9b3f63':'#8a3558'};
 const COLORS = ['#0f6b5f', '#2b5a94', '#8c4a32', '#5f4b86', '#6b5418', '#2f6a2e', '#8a3558'];
 const S = {events:[], rem:[], msgs:[], stories:[], meals:[], cmsBy:{}, likesBy:{}, invites:[], family:[], weather:null, ps:{}, meId:null, email:'',
-  tab:'today', sel:tkey(), month:tkey().slice(0, 7), prefs:new Set(['Kid-approved']), ideas:[], busy:false, view:null, openIdea:-1};
+  tab:'today', sel:tkey(), month:tkey().slice(0, 7), prefs:new Set(['Kid-approved', 'No pork']), ideas:[], busy:false, view:null, openIdea:-1,
+  lists:[], items:[], sub:'dinner', openList:null, prices:{}, priceBusy:false, fillBusy:false,
+  lprefs:new Set(['No pork', 'Nut-free']), lunchIdx:0, lunchAI:[], lunchBusy:false, openLunch:-1};
 const urls = {};
 const store = {get(k, d){try{return JSON.parse(localStorage.getItem(k)) ?? d}catch(e){return d}}, set(k, v){try{localStorage.setItem(k, JSON.stringify(v))}catch(e){}}};
 const seen = new Set(store.get('hjem.seen', [])), rung = new Set(store.get('hjem.rung', []));
@@ -57,7 +75,11 @@ const T = {
   event_invites: async () => { S.invites = await q(sb.from('event_invites').select('event_id,user_id,status,invited_by')); },
   story_comments: async () => { const ids = S.stories.map(s => s.id); S.cmsBy = {}; if (!ids.length) return;
     (await q(sb.from('story_comments').select('*').in('story_id', ids).order('created_at'))).forEach(c => { (S.cmsBy[c.story_id] ||= []).push({id:c.id, text:c.body, by:c.created_by}); }); },
-  meals: async () => { S.meals = (await q(sb.from('meals').select('*').order('day', {ascending:false}).limit(60))).map(m => ({id:m.id, title:m.title, minutes:m.minutes, day:m.day, by:m.created_by})); },
+  meals: async () => { S.meals = (await q(sb.from('meals').select('*').order('day', {ascending:false}).limit(60))).map(m => ({id:m.id, title:m.title, minutes:m.minutes, day:m.day, recipe:m.recipe || null, by:m.created_by})); },
+  shopping_lists: async () => { S.lists = (await q(sb.from('shopping_lists').select('id,title,assigned_to,due_day,created_by,created_at,updated_at').order('created_at', {ascending:false}).limit(100)))
+    .map(l => ({id:l.id, title:l.title, to:l.assigned_to, due:l.due_day, by:l.created_by, at:Date.parse(l.created_at), upd:Date.parse(l.updated_at)})); },
+  shopping_items: async () => { S.items = (await q(sb.from('shopping_items').select('*').order('created_at').limit(2000)))
+    .map(i => ({id:i.id, list:i.list_id, name:i.name, qty:i.qty || '', src:i.source || '', done:i.done, doneBy:i.done_by, by:i.created_by})); },
   profiles: async () => { S.ps = {}; (await q(sb.from('profiles').select('*'))).forEach(p => S.ps[p.id] = p); },
   family: async () => { S.family = (await q(sb.from('family').select('email').order('added_at'))).map(f => f.email); }
 };
@@ -110,7 +132,7 @@ function start(){
   $('#gate').hidden = true; if (started) return; started = true;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw', e));
   const ch = sb.channel('hjem');
-  ['events', 'reminders', 'messages', 'stories', 'story_comments', 'story_likes', 'event_invites', 'meals', 'profiles', 'family'].forEach(t => ch.on('postgres_changes', {event:'*', schema:'public', table:t}, () => soon(t)));
+  ['events', 'reminders', 'messages', 'stories', 'story_comments', 'story_likes', 'event_invites', 'meals', 'profiles', 'family', 'shopping_lists', 'shopping_items'].forEach(t => ch.on('postgres_changes', {event:'*', schema:'public', table:t}, () => soon(t)));
   ch.subscribe();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadAll(); weather(); } });
   setInterval(tick, 30000); setTimeout(tick, 2000); setInterval(weather, 30 * 60e3); weather();
@@ -141,7 +163,7 @@ function wxIcon(k){
 /* ---------- rendering ---------- */
 let rq = 0;
 function schedule(){ if (rq) return; rq = requestAnimationFrame(() => { rq = 0; if (started) renderAll(); }); }
-function renderAll(){ header(); stories(); today(); plan(); chat(); dinner(); if (S.view) viewer(); }
+function renderAll(){ header(); stories(); today(); plan(); chat(); food(); if (S.view) viewer(); if (S.openList && $('#ov').classList.contains('on') && $('#listSheet')) listSheet(S.openList, true); }
 
 function header(){ const d = new Date();
   $('#hd').innerHTML = `${esc(d.toLocaleDateString('en-GB', {weekday:'long'}))}<br><b style="color:var(--ink)">${esc(d.toLocaleDateString('en-GB', {day:'numeric', month:'long'}))}</b>`;
@@ -177,7 +199,8 @@ function today(){ const wx = S.weather;
   $('#remToday').innerHTML = open.length ? open.map(remRow).join('') : `<div class="empty glass">All clear — no open reminders.</div>`;
   const m = S.meals.find(x => x.day === now);
   $('#tonight').innerHTML = m ? `<div class="item glass"><span class="time">${fork}</span><span class="grow"><span class="ttl" style="font-size:18px">${esc(m.title)}</span>${m.minutes ? `<br><span class="mute small">${esc(m.minutes)} min</span>` : ''}</span></div>`
-    : `<div class="empty glass">Nothing planned yet. <button class="lk" data-go="dinner">Get ideas</button></div>`; }
+    : `<div class="empty glass">Nothing planned yet. <button class="lk" data-go="dinner">Get ideas</button></div>`;
+  const mine = myLists(); $('#myShop').hidden = !mine.length; $('#myLists').innerHTML = mine.map(listRow).join(''); }
 
 function plan(){ const [y, mo] = S.month.split('-').map(Number); const f = new Date(y, mo - 1, 1); const off = (f.getDay() + 6) % 7; const start = new Date(y, mo - 1, 1 - off);
   $('#monL').textContent = f.toLocaleDateString('en-GB', {month:'long', year:'numeric'});
@@ -204,10 +227,13 @@ function recipeBub(m, i){ const r = m.recipe; return `<button class="bub rcp" da
 function recipeText(d){ const NL = String.fromCharCode(10); return d.title + ' (' + d.minutes + ' min)' + NL + NL + 'Ingredients:' + NL + (d.ingredients || []).map(x => '• ' + x).join(NL) + NL + NL + 'Steps:' + NL + (d.steps || []).map((x, i) => (i + 1) + '. ' + x).join(NL); }
 function recipeSheet(d){ sheet(`<h3>${esc(d.title)}</h3><p class="mute" style="margin:-6px 0 12px">${esc(d.minutes)} min${d.why ? ' · ' + esc(d.why) : ''}</p>
   <div class="ing">${(d.ingredients || []).map(x => `<span>${esc(x)}</span>`).join('')}</div><ol class="steps">${(d.steps || []).map(x => `<li>${esc(x)}</li>`).join('')}</ol>
-  <div class="row2"><select id="rsDay" aria-label="Day">${dayOpts(tkey())}</select><button class="btn" id="rsPlan">Plan it</button><button class="btn ghost" id="rsShare">Share</button></div>`, b => {
+  <div class="row2"><select id="rsDay" aria-label="Day">${dayOpts(tkey())}</select><button class="btn" id="rsPlan">Plan it</button><button class="btn ghost" id="rsShare">Share</button></div>
+  <div class="row2" style="margin-top:8px"><button class="btn ghost" id="rsShop">Add ingredients to a list</button></div>`, b => {
   $('#rsPlan', b).onclick = async () => { const day = $('#rsDay').value; if (await planMeal(d, day)) closeSheet(); };
+  $('#rsShop', b).onclick = () => toListSheet(d.ingredients || [], d.title);
   $('#rsShare', b).onclick = () => shareOut(d); }); }
-async function planMeal(d, day){ const ok = await w(() => q(sb.from('meals').upsert({day, title:d.title, minutes:d.minutes}, {onConflict:'day'})), 'Planned for ' + (day === tkey() ? 'tonight' : fmtD(day, {weekday:'long'}))); if (ok) load('meals'); return ok; }
+const recipeOf = d => d && d.ingredients ? {title:d.title, minutes:d.minutes, why:d.why || '', ingredients:(d.ingredients || []).slice(0, 15).map(String), steps:(d.steps || []).slice(0, 10).map(String)} : null;
+async function planMeal(d, day, quiet){ const ok = await w(() => q(sb.from('meals').upsert({day, title:d.title, minutes:d.minutes || null, recipe:recipeOf(d)}, {onConflict:'day'})), quiet ? '' : 'Planned for ' + (day === tkey() ? 'tonight' : fmtD(day, {weekday:'long'}))); if (ok) load('meals'); return ok; }
 async function sendRecipe(d){ const recipe = {title:d.title, minutes:d.minutes, why:d.why, ingredients:(d.ingredients || []).slice(0, 15), steps:(d.steps || []).slice(0, 10)};
   if (await w(() => q(sb.from('messages').insert({body:'Recipe: ' + d.title, recipe})), 'Sent to the family chat')) load('messages'); }
 async function shareOut(d){ const text = recipeText(d); try { if (navigator.share) { await navigator.share({title:d.title, text}); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -215,13 +241,149 @@ async function shareOut(d){ const text = recipeText(d); try { if (navigator.shar
 function markRead(){ const l = S.msgs[S.msgs.length - 1]; if (l && l.at > lastRead) { lastRead = l.at; store.set('hjem.read', lastRead); } }
 
 function dayOpts(sel){ let o = ''; for (let i = 0; i < 7; i++) { const k = addDays(tkey(), i); o += `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(i === 0 ? 'Tonight' : fmtD(k, {weekday:'long'}))}</option>`; } return o; }
-function dinner(){ let h = ''; for (let i = 0; i < 7; i++) { const k = addDays(tkey(), i); const m = S.meals.find(x => x.day === k);
-    h += `<div class="item glass"><span class="time" style="min-width:64px;font-size:16px">${esc(i === 0 ? 'Tonight' : fmtD(k, {weekday:'short'}))}<small>${esc(fmtD(k, {day:'numeric', month:'short'}))}</small></span><span class="grow">${m ? `<span class="ttl">${esc(m.title)}</span>` : '<span class="mute">Nothing planned</span>'}</span>${m ? `<button class="x" data-delmeal="${esc(m.id)}" aria-label="Remove">&#x2715;</button>` : ''}</div>`; }
+/* ---------- food: dinner week ---------- */
+const weekDays = () => Array.from({length:7}, (_, i) => addDays(tkey(), i));
+const dayName = k => k === tkey() ? 'Tonight' : fmtD(k, {weekday:'long'});
+function food(){ dinner(); shop(); lunch();
+  document.querySelectorAll('.food-seg [data-sub]').forEach(b => { const on = b.dataset.sub === S.sub; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  document.querySelectorAll('#t-food .sub').forEach(s => s.classList.toggle('on', s.id === 's-' + S.sub));
+  $('#foodH').textContent = {dinner:'What’s for dinner?', shop:'Shopping lists', lunch:'Matpakke'}[S.sub];
+  const n = myLists().length, c = $('#shopCnt'), fb = $('#fbadge'); c.hidden = fb.hidden = !n; c.textContent = fb.textContent = n; }
+function dinner(){ let h = '';
+  for (const k of weekDays()) { const m = S.meals.find(x => x.day === k);
+    h += `<div class="item glass"><button class="mealbtn" data-meal="${k}"><span style="display:flex;gap:12px;align-items:center"><span class="time" style="min-width:64px;font-size:16px">${esc(k === tkey() ? 'Tonight' : fmtD(k, {weekday:'short'}))}<small>${esc(fmtD(k, {day:'numeric', month:'short'}))}</small></span><span class="grow">${m ? `<span class="ttl">${esc(m.title)}</span>${m.recipe ? '<br><span class="mute small">Recipe · tap for ingredients</span>' : ''}` : '<span class="mute">Nothing planned — tap to add</span>'}</span></span></button>${m ? `<button class="x" data-delmeal="${esc(m.id)}" aria-label="Remove ${esc(m.title)}">&#x2715;</button>` : ''}</div>`; }
   $('#week').innerHTML = h; $('#prefs').innerHTML = PREFS.map(p => `<button class="chip ${S.prefs.has(p) ? 'on' : ''}" data-pref="${esc(p)}">${esc(p)}</button>`).join('');
+  const empty = weekDays().filter(k => !S.meals.some(m => m.day === k)).length, fb = $('#fillBtn');
+  fb.hidden = !empty; fb.disabled = S.fillBusy; fb.innerHTML = S.fillBusy ? '<span class="spin"></span> Planning…' : `Fill ${empty === 1 ? 'the empty day' : 'the ' + empty + ' empty days'} with ideas`;
   const b = $('#ideaBtn'); b.disabled = S.busy; b.innerHTML = S.busy ? '<span class="spin"></span> Thinking…' : (S.ideas.length ? 'Suggest 4 more' : 'Suggest 4 dinners');
   $('#ideas').innerHTML = S.ideas.map((d, i) => `<div class="idea glass"><h3>${esc(d.title)}</h3><div class="mute small">${esc(d.minutes)} min · ${esc(d.why)}</div><div class="ing">${(d.ingredients || []).slice(0, 10).map(x => `<span>${esc(x)}</span>`).join('')}</div>
-    ${S.openIdea === i ? `<ol>${(d.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}<div class="row2"><button class="btn ghost sm" data-idea="${i}">${S.openIdea === i ? 'Hide steps' : 'How to make it'}</button><button class="btn ghost sm" data-send="${i}">Send to chat</button><button class="btn ghost sm" data-share="${i}">Share</button></div>
+    ${S.openIdea === i ? `<ol>${(d.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}<div class="row2"><button class="btn ghost sm" data-idea="${i}">${S.openIdea === i ? 'Hide steps' : 'How to make it'}</button><button class="btn ghost sm" data-tolist="${i}">Add to list</button><button class="btn ghost sm" data-send="${i}">Send to chat</button><button class="btn ghost sm" data-share="${i}">Share</button></div>
     <div class="row2"><select id="ds${i}" aria-label="Day">${dayOpts(tkey())}</select><button class="btn sm" data-plan="${i}">Plan it</button></div></div>`).join(''); }
+function mealSheet(day){ const m = S.meals.find(x => x.day === day);
+  if (m && m.recipe) { recipeSheet(m.recipe); return; }
+  sheet(`<h3>${esc(dayName(day))}</h3>${m ? `<p class="ttl" style="margin:-6px 0 12px">${esc(m.title)}</p>` : ''}
+  <form class="form" id="fMeal"><label>${m ? 'Change dinner to' : 'What’s for dinner?'}<input name="t" required maxlength="120" placeholder="e.g. Taco" value=""></label><button class="btn">${m ? 'Save' : 'Plan it'}</button></form>
+  <div class="row2" style="margin-top:10px"><button class="btn ghost" data-act="ideasFor">Get ideas instead</button></div>`, b => {
+    $('#fMeal', b).onsubmit = async e => { e.preventDefault(); const t = new FormData(e.target).get('t').trim(); if (t && await planMeal({title:t}, day)) closeSheet(); }; }); }
+async function fillWeek(){ if (S.fillBusy) return; const empty = weekDays().filter(k => !S.meals.some(m => m.day === k)); if (!empty.length) return;
+  S.fillBusy = true; schedule();
+  try { const {data, error} = await sb.functions.invoke('dinner', {body:{mode:'week', n:empty.length, prefs:[...S.prefs], have:$('#have').value.trim().slice(0, 160), recent:S.meals.slice(0, 14).map(m => m.title)}});
+    if (error) throw error; const ideas = (data && data.ideas) || [];
+    let n = 0; for (let i = 0; i < empty.length && i < ideas.length; i++) { const x = ideas[i];
+      if (await planMeal({title:String(x.title || 'Dinner'), minutes:Number(x.minutes) || 30, why:String(x.why || ''), ingredients:(x.ingredients || []).map(String), steps:(x.steps || []).map(String)}, empty[i], true)) n++; }
+    toast(n ? `Planned ${n} dinner${n > 1 ? 's' : ''} — tap a day to swap it` : 'No ideas came back, try again'); }
+  catch (e) { toast('Dinner ideas aren’t available right now'); console.warn(e); }
+  S.fillBusy = false; schedule(); }
+function weekList(){ const ms = weekDays().map(k => S.meals.find(m => m.day === k)).filter(m => m && m.recipe);
+  if (!ms.length) { toast('No planned dinners with recipes this week yet'); return; }
+  toListSheet(ms.flatMap(m => (m.recipe.ingredients || []).map(x => ({name:x, src:m.title}))), 'Dinners this week', true); }
+
+/* ---------- food: shopping lists ---------- */
+const itemsOf = id => S.items.filter(i => i.list === id);
+const openOf = id => itemsOf(id).filter(i => !i.done);
+const myLists = () => S.lists.filter(l => l.to === S.meId && openOf(l.id).length);
+const forWho = l => l.to ? (l.to === S.meId ? 'For you' : 'For ' + first(l.to)) : 'Anyone';
+function listRow(l){ const all = itemsOf(l.id), open = openOf(l.id), pct = all.length ? Math.round((all.length - open.length) / all.length * 100) : 0;
+  return `<button class="lst glass" data-list="${esc(l.id)}">${l.to ? avi(l.to, 38) : '<span class="av" style="width:38px;height:38px;display:grid;place-items:center;font-weight:800;color:var(--mute)">∗</span>'}<span class="grow"><span class="ttl">${esc(l.title)}</span><br>
+  <span class="mute small">${esc(forWho(l))}${l.due ? ' · ' + esc(dayName(l.due).replace('Tonight', 'Today')) : ''} · ${open.length ? esc(open.length + ' left of ' + all.length) : all.length ? 'All done' : 'Empty'}</span><span class="bar2"><i style="width:${pct}%"></i></span></span></button>`; }
+function shop(){ const act = S.lists.filter(l => openOf(l.id).length || !itemsOf(l.id).length), done = S.lists.filter(l => !act.includes(l));
+  act.sort((a, b) => (b.to === S.meId) - (a.to === S.meId) || b.upd - a.upd);
+  $('#lists').innerHTML = act.length ? act.map(listRow).join('') : `<div class="empty glass">No shopping lists. Make one and give it to whoever’s going to the shop — they’ll get a notification.</div>`;
+  $('#doneLists').innerHTML = done.length ? `<details class="more"><summary>Finished lists (${done.length})</summary><div class="list" style="margin-top:10px">${done.slice(0, 20).map(listRow).join('')}</div></details>` : ''; }
+function whoChips(sel, name){ return `<div class="chips" role="radiogroup" aria-label="Who is shopping">${[['', 'Anyone'], ...Object.keys(S.ps).filter(id => S.ps[id].name).map(id => [id, id === S.meId ? 'Me' : first(id)])]
+  .map(([id, l]) => `<button type="button" class="chip who-chip ${sel === id ? 'on' : ''}" data-${name}="${esc(id)}" role="radio" aria-checked="${sel === id}">${id ? avi(id, 22) : ''}${esc(l)}</button>`).join('')}</div>`; }
+function splitItems(txt){ return String(txt || '').split(/\n|,(?![^(]*\))/).map(s => s.trim()).filter(Boolean).slice(0, 60).map(s => s.slice(0, 80)); }
+function newListSheet(pre){ pre = pre || {}; let who = pre.to ?? '';
+  const srcs = new Map((pre.items || []).filter(x => x && x.src).map(x => [x.name.slice(0, 80), x.src]));
+  const draw = () => sheet(`<h3>New shopping list</h3><form class="form" id="fList"><label>Name<input name="t" required maxlength="80" value="${esc(pre.title || '')}" placeholder="e.g. Kiwi after work"></label>
+    <div class="form"><span style="font-size:14px;font-weight:700">Who’s shopping?</span>${whoChips(who, 'who')}</div>
+    <label>For<select name="d"><option value="">No particular day</option>${weekDays().map(k => `<option value="${k}" ${pre.due === k ? 'selected' : ''}>${esc(dayName(k).replace('Tonight', 'Today'))}</option>`).join('')}</select></label>
+    <label>Items <span class="mute small" style="font-weight:500">one per line, or separated by commas</span><textarea name="i" class="field" rows="6" style="padding:10px 12px;min-height:120px">${esc((pre.items || []).map(x => x.name || x).join('\n'))}</textarea></label>
+    <button class="btn">Create list${who && who !== S.meId ? ' and notify ' + esc(first(who)) : ''}</button></form>`, b => {
+    b.querySelectorAll('[data-who]').forEach(x => x.onclick = () => { const f = new FormData($('#fList', b)); pre.title = f.get('t'); pre.due = f.get('d'); pre.items = splitItems(f.get('i')); who = x.dataset.who; draw(); });
+    $('#fList', b).onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); const names = splitItems(f.get('i'));
+      const btn = e.target.querySelector('.btn:last-child'); btn.disabled = true;
+      let id; const ok = await w(async () => { const l = await q(sb.from('shopping_lists').insert({title:String(f.get('t')).trim(), assigned_to:who || null, due_day:f.get('d') || null}).select('id').single()); id = l.id;
+        if (names.length) await q(sb.from('shopping_items').insert(names.map(n => ({list_id:id, name:n, source:srcs.get(n) || null})))); },
+        who && who !== S.meId ? `List sent to ${first(who)}` : 'List created');
+      if (!ok) { btn.disabled = false; return; }
+      await Promise.all([load('shopping_lists'), load('shopping_items')]); listSheet(id); }; });
+  draw(); }
+function listSheet(id, keep){ const l = S.lists.find(x => x.id === id); if (!l) { if (keep) { S.openList = null; closeSheet(); toast('That list was deleted'); } return; }
+  S.openList = id; const its = itemsOf(id), open = its.filter(i => !i.done), done = its.filter(i => i.done), pr = S.prices[id];
+  const old = $('#addIt'), draft = old ? old.value : '', focus = document.activeElement === old;
+  const cheap = i => { if (!pr) return ''; const h = pr.items.find(x => x.item.toLowerCase() === i.name.toLowerCase()); if (!h) return '';
+    const best = Object.entries(h.prices || {}).sort((a, b) => a[1] - b[1])[0]; return best ? `<span class="pr">${esc(kr(best[1]))} · ${esc(CH[best[0]] || best[0])}</span>` : ''; };
+  const row = i => `<div class="it ${i.done ? 'done' : ''}"><button class="chk ${i.done ? 'done' : ''}" data-item="${esc(i.id)}" aria-label="${i.done ? 'Untick' : 'Tick off'} ${esc(i.name)}"></button><span class="nm"><span class="nt">${esc(i.name)}${i.qty ? ' <span class="mute">· ' + esc(i.qty) + '</span>' : ''}</span>${i.src ? `<span class="src">${esc(i.src)}</span>` : ''}${i.done && i.doneBy && i.doneBy !== S.meId ? `<span class="src">Got by ${esc(first(i.doneBy))}</span>` : ''}</span>${i.done ? '' : cheap(i)}<button class="x" data-delitem="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">&#x2715;</button></div>`;
+  sheet(`<div id="listSheet"><h3>${esc(l.title)}</h3><p class="mute small" style="margin:-8px 0 8px">Made by ${esc(l.by === S.meId ? 'you' : first(l.by))}${l.due ? ' · for ' + esc(dayName(l.due).replace('Tonight', 'today')) : ''}</p>
+    <div class="form"><span style="font-size:14px;font-weight:700">Who’s shopping?</span>${whoChips(l.to || '', 'assign')}</div>
+    <h2 class="sh2">${open.length ? open.length + ' to get' : its.length ? 'All done' : 'No items yet'}</h2>
+    <form class="addrow" id="fItem"><input id="addIt" class="field" maxlength="300" placeholder="Add items — e.g. milk, bread, 6 eggs" autocomplete="off" aria-label="Add item"><button class="btn">Add</button></form>
+    <div class="items">${open.map(row).join('')}</div>
+    ${done.length ? `<h2 class="sh2">In the basket (${done.length})</h2><div class="items">${done.map(row).join('')}</div>` : ''}
+    <h2 class="sh2">Where is it cheapest?</h2>${priceBox(id)}
+    <div class="acts" style="flex-wrap:wrap">${done.length ? '<button class="btn ghost sm" data-act="clearDone">Remove ticked items</button>' : ''}<button class="btn ghost sm" data-act="shareList">Share as text</button><button class="btn ghost sm" data-dellist="${esc(id)}">Delete list</button></div></div>`, b => {
+    const ai = $('#addIt', b); ai.value = draft; if (focus) ai.focus();
+    $('#fItem', b).onsubmit = async e => { e.preventDefault(); const names = splitItems(ai.value); if (!names.length) return; ai.value = '';
+      if (await w(() => q(sb.from('shopping_items').insert(names.map(n => ({list_id:id, name:n})))))) load('shopping_items'); else ai.value = names.join(', '); };
+    b.querySelectorAll('[data-assign]').forEach(x => x.onclick = async () => { const to = x.dataset.assign || null; if (to === (l.to || null)) return;
+      if (await w(() => q(sb.from('shopping_lists').update({assigned_to:to}).eq('id', id)), to && to !== S.meId ? `Given to ${first(to)} — they’ll be notified` : 'Updated')) load('shopping_lists'); }); }); }
+
+/* ---------- prices (Kassalapp via the prices function) ---------- */
+const CH = {KIWI:'Kiwi', REMA_1000:'Rema 1000', MENY_NO:'Meny', COOP_EXTRA:'Extra', COOP_PRIX:'Prix', COOP_MEGA:'Coop Mega', COOP_OBS:'Obs', SPAR_NO:'Spar', JOKER_NO:'Joker', BUNNPRIS:'Bunnpris', ODA_NO:'Oda'};
+const kr = n => 'kr ' + Number(n).toLocaleString('nb-NO', {minimumFractionDigits:2, maximumFractionDigits:2});
+function priceBox(id){ const pr = S.prices[id], open = openOf(id);
+  if (S.priceBusy === id) return `<div class="note glass" style="display:flex;gap:10px;align-items:center"><span class="spin"></span> Checking prices at Kiwi, Rema, Meny, Extra, Spar and more…</div>`;
+  if (!pr) return open.length ? `<p class="mute small" style="margin:0 2px 8px">Compares today’s prices for the same products across Norwegian chains (prices from Kassalapp; in-store stock isn’t available).</p><button class="btn ghost" data-act="prices">Compare prices for ${open.length} item${open.length > 1 ? 's' : ''}</button>` : '';
+  // Compare chains fairly: only on items that every leading chain has a price for.
+  const top = pr.chains.filter(c => c.found >= Math.max(1, pr.chains[0] ? pr.chains[0].found - 1 : 1)).slice(0, 6);
+  const common = pr.items.filter(h => top.every(c => h.prices && h.prices[c.code]));
+  const fair = top.map(c => ({...c, sum:common.reduce((s, h) => s + h.prices[c.code], 0)})).sort((a, b) => a.sum - b.sum);
+  const best = fair[0], worst = fair[fair.length - 1];
+  const missing = pr.items.filter(h => !h.prices || !Object.keys(h.prices).length).map(h => h.item);
+  return `<div class="cmp">${common.length && best ? fair.map(c => `<div class="row ${c === best ? 'best' : ''}"><b>${esc(c.name)}</b>${c === best ? '<span class="best-tag">Cheapest</span>' : ''}<span class="amt">${esc(kr(c.sum))}</span></div>`).join('') : '<p class="mute small">Not enough matching products to compare chains.</p>'}</div>
+    ${common.length && best ? `<p class="mute small" style="margin:0 2px">Compared on ${common.length} of ${pr.total} items found at all of these chains.${worst && worst !== best ? ` ${esc(best.name)} saves about ${esc(kr(worst.sum - best.sum))} over ${esc(worst.name)}.` : ''} Cheapest chain per item is shown next to each item.</p>` : ''}
+    ${missing.length ? `<p class="mute small" style="margin:6px 2px 0">No match for: ${esc(missing.join(', '))}.</p>` : ''}${pr.limited ? '<p class="mute small" style="margin:6px 2px 0">Price lookups hit the hourly limit — try the rest in a minute.</p>' : ''}
+    <div class="row2" style="margin-top:8px"><button class="btn ghost sm" data-act="prices">Check again</button></div>`; }
+async function comparePrices(id){ const open = openOf(id).map(i => i.name); if (!open.length || S.priceBusy) return;
+  S.priceBusy = id; listSheet(id, true);
+  try { const {data, error} = await sb.functions.invoke('prices', {body:{items:open}}); if (error) throw error;
+    if (data && data.error) throw new Error(data.error); S.prices[id] = data; }
+  catch (e) { console.warn(e); let msg = ''; try { msg = (await e.context.json()).error || ''; } catch (_) {}
+    toast(/KASSALAPP/.test(msg) ? 'Price comparison needs a Kassalapp key in Supabase' : 'Couldn’t check prices right now'); }
+  S.priceBusy = false; if (S.openList === id) listSheet(id, true); }
+function listText(id){ const l = S.lists.find(x => x.id === id), NL = String.fromCharCode(10); return l.title + NL + openOf(id).map(i => '• ' + i.name + (i.qty ? ' (' + i.qty + ')' : '')).join(NL); }
+
+/* ---------- add ingredients to a list ---------- */
+function toListSheet(ings, source, multi){ const rows = ings.map(x => typeof x === 'string' ? {name:x, src:source} : x).filter(x => x.name);
+  const lists = S.lists.filter(l => openOf(l.id).length || !itemsOf(l.id).length);
+  sheet(`<h3>Add to a shopping list</h3><p class="mute small" style="margin:-8px 0 10px">Untick what you already have.</p>
+    <div class="items" id="pickIt">${rows.map((x, i) => `<label class="it"><input type="checkbox" checked data-i="${i}" style="width:22px;height:22px;accent-color:var(--teal)"><span class="nm">${esc(x.name)}${multi && x.src ? `<span class="src">${esc(x.src)}</span>` : ''}</span></label>`).join('')}</div>
+    ${lists.length ? `<div class="form"><span style="font-size:14px;font-weight:700">Add to</span><div class="list">${lists.slice(0, 6).map(l => `<button class="lst glass" data-addto="${esc(l.id)}"><span class="grow"><span class="ttl">${esc(l.title)}</span><br><span class="mute small">${esc(forWho(l))} · ${openOf(l.id).length} items</span></span><span class="lk">Add</span></button>`).join('')}</div></div>` : ''}
+    <div class="acts"><button class="btn" id="toNew">${lists.length ? 'Or start a new list' : 'Start a new list'}</button></div>`, b => {
+    const picked = () => [...b.querySelectorAll('[data-i]')].filter(c => c.checked).map(c => rows[+c.dataset.i]);
+    b.querySelectorAll('[data-addto]').forEach(x => x.onclick = async () => { const p = picked(); if (!p.length) return toast('Nothing ticked');
+      if (await w(() => q(sb.from('shopping_items').insert(p.map(r => ({list_id:x.dataset.addto, name:r.name.slice(0, 80), source:(r.src || '').slice(0, 80) || null})))), `Added ${p.length} item${p.length > 1 ? 's' : ''}`)) { load('shopping_items'); closeSheet(); } });
+    $('#toNew', b).onclick = () => { const p = picked(); newListSheet({title:source || '', items:p}); }; }); }
+
+/* ---------- food: matpakke ---------- */
+function lunch(){ $('#lprefs').innerHTML = LPREFS.map(p => `<button class="chip ${S.lprefs.has(p) ? 'on' : ''}" data-lpref="${esc(p)}">${esc(p)}</button>`).join('');
+  const b = $('#lunchBtn'); b.disabled = S.lunchBusy; b.innerHTML = S.lunchBusy ? '<span class="spin"></span> Thinking…' : 'New ideas from Claude';
+  const base = S.lprefs.has('Warm (thermos)') ? LUNCHES : LUNCHES.filter(x => x.title !== 'Warm leftover soup');
+  const pick = S.lunchAI.length ? S.lunchAI : Array.from({length:4}, (_, i) => base[(S.lunchIdx + i) % base.length]);
+  S.lunchShown = pick;
+  $('#lunches').innerHTML = pick.map((d, i) => `<div class="idea glass"><h3>${esc(d.title)}</h3><div class="mute small">${esc(d.minutes)} min to pack · ${esc(d.why)}</div>
+    <div class="ing">${(d.ingredients || []).map(x => `<span>${esc(x)}</span>`).join('')}</div>
+    ${S.openLunch === i ? `<ol>${(d.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}${d.tip ? `<div class="tip">${esc(d.tip)}</div>` : ''}
+    <div class="row2"><button class="btn ghost sm" data-lunch="${i}">${S.openLunch === i ? 'Hide steps' : 'How to pack it'}</button><button class="btn ghost sm" data-ltolist="${i}">Add to list</button></div></div>`).join('')
+    + (S.lunchAI.length ? `<button class="lk" data-act="lunchBasic" style="margin:6px 4px">Back to the everyday ideas</button>` : ''); }
+async function lunchAI(){ if (S.lunchBusy) return; S.lunchBusy = true; schedule();
+  try { const {data, error} = await sb.functions.invoke('dinner', {body:{mode:'matpakke', prefs:[...S.lprefs], recent:(S.lunchAI.length ? S.lunchAI : S.lunchShown || []).map(x => x.title)}});
+    if (error) throw error; const arr = (data && data.ideas) || [];
+    if (arr.length) { S.lunchAI = arr.slice(0, 4).map(x => ({title:String(x.title || 'Matpakke'), minutes:Number(x.minutes) || 5, why:String(x.why || ''), ingredients:(x.ingredients || []).map(String), steps:(x.steps || []).map(String), tip:String(x.tip || '')})); S.openLunch = -1; }
+    else toast('No ideas came back, try again'); }
+  catch (e) { toast('Claude’s ideas aren’t available right now'); console.warn(e); }
+  S.lunchBusy = false; schedule(); }
 
 /* ---------- story viewer ---------- */
 function openStories(by){ const flat = groups().flatMap(g => g[1]); const i = flat.findIndex(s => s.by === by && !seen.has(s.id)); const j = i >= 0 ? i : flat.findIndex(s => s.by === by); if (j < 0) return;
@@ -247,8 +409,8 @@ function stepView(d){ if (!S.view) return; const n = S.view.i + d; if (n < 0) re
 async function removeStory(s){ try { await sb.storage.from('snaps').remove([s.path]); await q(sb.from('stories').delete().eq('id', s.id)); } catch (e) { console.warn(e); } load('stories'); }
 
 /* ---------- sheets ---------- */
-function sheet(h, mount){ const sh = $('#ov .sheet'), keep = $('#ov').classList.contains('on') ? sh.scrollTop : 0; $('#sheetBody').innerHTML = h; $('#ov').classList.add('on'); sh.scrollTop = keep; mount && mount($('#sheetBody')); if (!keep) setTimeout(() => { const f = $('#sheetX'); f && f.focus({preventScroll:true}); }, 50); }
-function closeSheet(){ $('#ov').classList.remove('on'); $('#sheetBody').innerHTML = ''; }
+function sheet(h, mount){ const sh = $('#ov .sheet'), wasOn = $('#ov').classList.contains('on'), keep = wasOn ? sh.scrollTop : 0; $('#sheetBody').innerHTML = h; $('#ov').classList.add('on'); sh.scrollTop = keep; mount && mount($('#sheetBody')); if (!wasOn) setTimeout(() => { const f = $('#sheetX'); f && f.focus({preventScroll:true}); }, 50); }
+function closeSheet(){ $('#ov').classList.remove('on'); $('#sheetBody').innerHTML = ''; S.openList = null; }
 function eventForm(){ sheet(`<h3>New event</h3><form class="form" id="fEv"><label>What<input name="title" required maxlength="120" placeholder="Swimming lessons"></label><label>Day<input type="date" name="day" value="${S.sel}" required></label>
   <label class="row"><input type="checkbox" name="all"> All day</label><div class="two"><label>Starts<input type="time" name="st" value="17:00"></label><label>Ends<input type="time" name="en" value="18:00"></label></div>
   <label>Note<input name="note" maxlength="200" placeholder="Optional"></label>
@@ -349,10 +511,14 @@ async function getIdeas(){ if (S.busy) return; S.busy = true; schedule();
   S.busy = false; schedule(); }
 
 /* ---------- navigation & events ---------- */
-function go(t){ if (!['today', 'plan', 'chat', 'dinner'].includes(t)) t = 'today'; S.tab = t;
+function go(t){ t = String(t || '');
+  let openId = null; if (t.startsWith('shop-')) { openId = t.slice(5); t = 'shop'; }
+  if (['dinner', 'shop', 'lunch'].includes(t)) { S.sub = t; t = 'food'; }
+  if (!['today', 'plan', 'chat', 'food'].includes(t)) t = 'today'; S.tab = t;
+  if (openId) setTimeout(() => listSheet(openId), 0);
   document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 't-' + t));
   document.querySelectorAll('nav.bar [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === t)); $('#composer').hidden = t !== 'chat';
-  if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t); scrollTo(0, t === 'chat' ? document.body.scrollHeight : 0); if (t === 'chat') markRead(); schedule(); }
+  const h = t === 'food' ? S.sub : t; if (location.hash !== '#' + h) history.replaceState(null, '', '#' + h); scrollTo(0, t === 'chat' ? document.body.scrollHeight : 0); if (t === 'chat') markRead(); schedule(); }
 window.addEventListener('hashchange', () => started && go(location.hash.slice(1)));
 
 document.addEventListener('click', async e => { const t = e.target.closest('button,[data-day]'); if (!t || !started) return; const D = t.dataset;
@@ -369,6 +535,17 @@ document.addEventListener('click', async e => { const t = e.target.closest('butt
   if (D.idea !== undefined) { S.openIdea = S.openIdea === +D.idea ? -1 : +D.idea; return schedule(); }
   if (D.plan !== undefined) { await planMeal(S.ideas[+D.plan], $('#ds' + D.plan).value); return; }
   if (D.send !== undefined) { await sendRecipe(S.ideas[+D.send]); return; }
+  if (D.sub) return go(D.sub);
+  if (D.meal) return mealSheet(D.meal);
+  if (D.list) return listSheet(D.list);
+  if (D.tolist !== undefined) { const d = S.ideas[+D.tolist]; return toListSheet(d.ingredients || [], d.title); }
+  if (D.ltolist !== undefined) { const d = S.lunchShown[+D.ltolist]; return toListSheet(d.ingredients || [], 'Matpakke: ' + d.title); }
+  if (D.lunch !== undefined) { S.openLunch = S.openLunch === +D.lunch ? -1 : +D.lunch; return schedule(); }
+  if (D.lpref) { S.lprefs.has(D.lpref) ? S.lprefs.delete(D.lpref) : S.lprefs.add(D.lpref); return schedule(); }
+  if (D.item) { const i = S.items.find(x => x.id === D.item); if (!i) return; i.done = !i.done; i.doneBy = i.done ? S.meId : null; schedule();
+    if (!await w(() => q(sb.from('shopping_items').update({done:i.done, done_by:i.doneBy}).eq('id', i.id)))) load('shopping_items'); return; }
+  if (D.delitem) { S.items = S.items.filter(x => x.id !== D.delitem); schedule(); await w(() => q(sb.from('shopping_items').delete().eq('id', D.delitem))); load('shopping_items'); return; }
+  if (D.dellist) { if (!confirm('Delete this shopping list for everyone?')) return; if (await w(() => q(sb.from('shopping_lists').delete().eq('id', D.dellist)), 'List deleted')) { closeSheet(); load('shopping_lists'); load('shopping_items'); } return; }
   if (D.share !== undefined) { await shareOut(S.ideas[+D.share]); return; }
   if (D.rmsg !== undefined) { const m = S.msgs[+D.rmsg]; if (m && m.recipe) recipeSheet(m.recipe); return; }
   if (D.like) { const mine = (S.likesBy[D.like] || []).includes(S.meId);
@@ -382,6 +559,16 @@ document.addEventListener('click', async e => { const t = e.target.closest('butt
     case 'newEv': eventForm(); break; case 'newRem': remForm(); break;
     case 'prevM': case 'nextM': { const [y, m] = S.month.split('-').map(Number); const d = new Date(y, m - 1 + (D.act === 'nextM' ? 1 : -1), 1); S.month = d.getFullYear() + '-' + pad(d.getMonth() + 1); schedule(); break; }
     case 'ideas': getIdeas(); break;
+    case 'ideasFor': closeSheet(); S.sub = 'dinner'; schedule(); setTimeout(() => $('#ideaBtn').scrollIntoView({block:'center', behavior:'smooth'}), 60); break;
+    case 'fillWeek': fillWeek(); break; case 'weekList': weekList(); break;
+    case 'newList': newListSheet(); break;
+    case 'prices': if (S.openList) comparePrices(S.openList); break;
+    case 'clearDone': { const ids = itemsOf(S.openList).filter(i => i.done).map(i => i.id); if (ids.length && await w(() => q(sb.from('shopping_items').delete().in('id', ids)), 'Cleared')) load('shopping_items'); break; }
+    case 'shareList': { const text = listText(S.openList); try { if (navigator.share) { await navigator.share({text}); break; } } catch (e) { if (e && e.name === 'AbortError') break; }
+      try { await navigator.clipboard.writeText(text); toast('List copied'); } catch (e) { toast('Couldn’t share from here'); } break; }
+    case 'lunchAI': lunchAI(); break;
+    case 'lunchMore': S.lunchAI = []; S.lunchIdx = (S.lunchIdx + 4) % LUNCHES.length; S.openLunch = -1; schedule(); break;
+    case 'lunchBasic': S.lunchAI = []; S.openLunch = -1; schedule(); break;
     case 'closeView': closeView(); break; case 'prevS': stepView(-1); break; case 'nextS': stepView(1); break;
     case 'delStory': { const s = curStory(); if (s) { closeView(); await removeStory(s); toast('Photo deleted'); } break; } } });
 $('#ov').addEventListener('click', e => { if (e.target.id === 'ov') closeSheet(); });

@@ -211,6 +211,32 @@ nav.bar svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.
 details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700;color:var(--teal);font-size:15px;min-height:32px}
 ::placeholder{color:var(--mute);opacity:1}
 .ov{background:rgba(5,10,14,.55)}
+/* food: dinner / shopping / matpakke */
+.food-seg{margin:0 0 4px}
+.food-seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.cnt{min-width:20px;height:20px;border-radius:10px;padding:0 6px;background:var(--coral);color:light-dark(#fff,#2a0f07);font-size:12px;font-weight:800;display:inline-grid;place-items:center}
+.sub{display:none}.sub.on{display:block}
+.lst{display:flex;gap:12px;align-items:center;padding:14px;border-radius:20px;width:100%;text-align:left}
+.lst .ttl{font-size:17px}
+.bar2{display:block;height:6px;border-radius:3px;background:var(--glass2);border:1px solid var(--line);overflow:hidden;margin-top:6px}
+.bar2 i{display:block;height:100%;background:var(--teal);border-radius:3px}
+.who-chip{display:inline-flex;align-items:center;gap:6px}
+.chip .av{vertical-align:middle}
+.items{display:grid;gap:6px;margin:6px 0 10px}
+.it{display:flex;align-items:center;gap:12px;padding:8px 6px 8px 12px;border-radius:14px;background:var(--glass);border:1px solid var(--line)}
+.it.done .nt{text-decoration:line-through;opacity:.55}
+.it .nm{flex:1;overflow-wrap:anywhere}.it .src{display:block;font-size:12px;color:var(--mute)}
+.it .pr{font-size:13px;font-weight:700;color:var(--mute);white-space:nowrap}
+.addrow{display:flex;gap:8px}.addrow input{flex:1}
+.addrow .btn{flex:none}
+.cmp{display:grid;gap:6px;margin:8px 0}
+.cmp .row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--glass);border:1px solid var(--line)}
+.cmp .row.best{border:2px solid var(--teal)}
+.cmp .row b{flex:1}.cmp .row .amt{font-weight:800;font-variant-numeric:tabular-nums}
+.best-tag{font-size:12px;font-weight:800;padding:2px 8px;border-radius:99px;background:var(--teal);color:var(--on)}
+.mealbtn{all:unset;display:block;flex:1;cursor:pointer}
+.tip{font-size:14px;padding:8px 12px;border-radius:12px;background:var(--glass2);border:1px solid var(--line)}
+.sheet .sh2{font-size:15px;margin:18px 2px 8px}
 /* accessibility preferences */
 @media (prefers-contrast: more){:root{--glass:light-dark(#fff,#1a232a);--glass2:light-dark(#fff,#24303a);--line:light-dark(#5b6870,#8b98a1);--mute:light-dark(#36434b,#d0d8dd)}.sky{display:none}}
 @media (prefers-reduced-transparency: reduce){:root{--glass:light-dark(#fff,#1a232a);--glass2:light-dark(#fff,#24303a)}.glass,.sheet{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.sky{opacity:.5}}
@@ -237,6 +263,7 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
     <div class="list" id="nextUp"></div>
     <h2>Reminders <button class="lk" data-act="newRem">Add</button></h2>
     <div class="list" id="remToday"></div>
+    <div id="myShop" hidden><h2>Shopping for you <button class="lk" data-go="shop">All lists</button></h2><div class="list" id="myLists"></div></div>
     <h2>Tonight's dinner <button class="lk" data-go="dinner">Plan</button></h2>
     <div id="tonight"></div>
     
@@ -259,17 +286,41 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
     <div class="chat" id="chat"></div>
   </section>
 
-  <section class="tab" id="t-dinner">
-    <h1>What's for dinner?</h1>
-    <h2>This week</h2>
-    <div class="list" id="week"></div>
-    <h2>Get ideas</h2>
-    <div class="card glass">
-      <div class="chips" id="prefs"></div>
-      <input class="field" id="have" placeholder="Anything in the fridge? e.g. salmon, potatoes" style="margin-top:12px" maxlength="160">
-      <div class="acts"><button class="btn" data-act="ideas" id="ideaBtn">Suggest 4 dinners</button></div>
+  <section class="tab" id="t-food">
+    <h1 id="foodH">Food</h1>
+    <div class="seg food-seg" role="tablist" aria-label="Food">
+      <button data-sub="dinner" role="tab">Dinner</button>
+      <button data-sub="shop" role="tab">Shopping<span class="cnt" id="shopCnt" hidden></span></button>
+      <button data-sub="lunch" role="tab">Matpakke</button>
     </div>
-    <div class="list" id="ideas" style="margin-top:12px"></div>
+
+    <div class="sub" id="s-dinner">
+      <h2>This week <button class="lk" data-act="weekList">Shop for the week</button></h2>
+      <div class="list" id="week"></div>
+      <div class="acts"><button class="btn ghost" data-act="fillWeek" id="fillBtn">Fill empty days with ideas</button></div>
+      <h2>Get ideas</h2>
+      <div class="card glass">
+        <div class="chips" id="prefs"></div>
+        <input class="field" id="have" placeholder="Anything in the fridge? e.g. salmon, potatoes" style="margin-top:12px" maxlength="160">
+        <div class="acts"><button class="btn" data-act="ideas" id="ideaBtn">Suggest 4 dinners</button></div>
+      </div>
+      <div class="list" id="ideas" style="margin-top:12px"></div>
+    </div>
+
+    <div class="sub" id="s-shop">
+      <div class="acts"><button class="btn" data-act="newList">+ New list</button></div>
+      <div class="list" id="lists"></div>
+      <div id="doneLists"></div>
+    </div>
+
+    <div class="sub" id="s-lunch">
+      <p class="mute" style="margin:4px 4px 12px">Quick packed lunches for barnehage — under 10 minutes in the morning.</p>
+      <div class="card glass">
+        <div class="chips" id="lprefs"></div>
+        <div class="acts"><button class="btn" data-act="lunchAI" id="lunchBtn">New ideas from Claude</button><button class="btn ghost" data-act="lunchMore">Show others</button></div>
+      </div>
+      <div class="list" id="lunches" style="margin-top:12px"></div>
+    </div>
   </section>
 </div>
 
@@ -283,7 +334,7 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
   <button data-go="plan" style="position:relative"><span class="badge" id="pbadge" hidden></span><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Plan</button>
   <button data-act="snap" aria-label="Share a photo for 8 hours"><span class="snap"><svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.5-2h5L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg></span></button>
   <button data-go="chat" style="position:relative"><svg viewBox="0 0 24 24"><path d="M4.5 5.5h15a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H10l-5.5 4v-4h0a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1z"/></svg>Chat<span class="badge" id="badge" hidden></span></button>
-  <button data-go="dinner"><svg viewBox="0 0 24 24"><path d="M7 3v7M5 3v4.5a2 2 0 0 0 4 0V3M7 10v11M17 21V3c-2.2 1.5-3 4.5-3 8h3"/></svg>Dinner</button>
+  <button data-go="food" style="position:relative"><svg viewBox="0 0 24 24"><path d="M7 3v7M5 3v4.5a2 2 0 0 0 4 0V3M7 10v11M17 21V3c-2.2 1.5-3 4.5-3 8h3"/></svg>Food<span class="badge" id="fbadge" hidden></span></button>
 </nav>
 
 <input type="file" id="pick" accept="image/*" hidden>

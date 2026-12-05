@@ -362,7 +362,9 @@ function shop(){ const act = S.lists.filter(l => openOf(l.id).length || !itemsOf
   $('#doneLists').innerHTML = done.length ? `<details class="more"><summary>Finished lists (${done.length})</summary><div class="list" style="margin-top:10px">${done.slice(0, 20).map(listRow).join('')}</div></details>` : ''; }
 function whoChips(sel, name){ return `<div class="chips" role="radiogroup" aria-label="Who is shopping">${[['', 'Anyone'], ...Object.keys(S.ps).filter(id => S.ps[id].name).map(id => [id, id === S.meId ? 'Me' : first(id)])]
   .map(([id, l]) => `<button type="button" class="chip who-chip ${sel === id ? 'on' : ''}" data-${name}="${esc(id)}" role="radio" aria-checked="${sel === id}">${id ? avi(id, 22) : ''}${esc(l)}</button>`).join('')}</div>`; }
-function splitItems(txt){ return String(txt || '').split(/\n|,(?![^(]*\))/).map(s => s.trim()).filter(Boolean).slice(0, 60).map(s => s.slice(0, 80)); }
+// One item per line; commas only separate items when everything is on one line ("milk, bread, eggs"),
+// so recipe lines like "1 red pepper, sliced" stay whole.
+function splitItems(txt){ const t = String(txt || ''); return t.split(/\n/.test(t.trim()) ? /\n/ : /,(?![^(]*\))/).map(s => s.trim()).filter(Boolean).slice(0, 60).map(s => s.slice(0, 80)); }
 function newListSheet(pre){ pre = pre || {}; let who = pre.to ?? '';
   const srcs = new Map((pre.items || []).filter(x => x && x.src).map(x => [x.name.slice(0, 80), x.src]));
   const draw = () => sheet(`<h3>New shopping list</h3><form class="form" id="fList"><label>Name<input name="t" required maxlength="80" value="${esc(pre.title || '')}" placeholder="e.g. Kiwi after work"></label>
@@ -584,7 +586,7 @@ async function settings(focus){ const me = S.ps[S.meId] || {}; const mode = stor
   <h2 class="sh">Look</h2><div class="seg" role="radiogroup" aria-label="Light or dark">${[['auto', 'Match phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button class="${mode === k ? 'on' : ''}" data-mode="${k}" role="radio" aria-checked="${mode === k}">${l}</button>`).join('')}</div>
   <div class="sw" role="radiogroup" aria-label="Colour">${Object.entries(ACCENTS).map(([k, [l, c]]) => `<button class="${acc === k ? 'on' : ''}" data-accent="${k}" role="radio" aria-checked="${acc === k}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}</div>
   <h2 class="sh">People on this device</h2>
-  <p class="mute small" style="margin:0 2px 10px">${Object.keys(accounts()).length > 1 ? 'Tap your picture at the top to switch person — no password needed.' : 'Sharing an iPad or computer? Add Hedda or others here once, then switch with one tap from your picture at the top.'}</p>
+  <p class="mute small" style="margin:0 2px 10px">${Object.keys(accounts()).length > 1 ? 'Tap your picture at the top to switch person — no password needed.' : 'Sharing an iPad or computer with someone in the family? Add them here once, then switch with one tap from your picture at the top.'}</p>
   <div class="row2">${Object.keys(accounts()).length > 1 ? '<button class="btn ghost" data-act="switch">Switch person</button>' : ''}<button class="btn ghost" data-act="addPerson">Add person to this device</button></div>
   <h2 class="sh" id="notif">Notifications</h2>${pushUI}${Object.keys(accounts()).length > 1 && ps === 'on' ? '<p class="mute small">On a shared device, notifications go to whoever turned them on last.</p>' : ''}
   <h2 class="sh">Family</h2><div class="list">${S.family.map(em => `<div class="item glass"><span class="grow">${esc(em)}</span>${em.toLowerCase() === S.email.toLowerCase() ? '<span class="tag">You</span>' : `<button class="x" data-delfam="${esc(em)}" aria-label="Remove">&#x2715;</button>`}</div>`).join('')}</div>

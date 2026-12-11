@@ -181,6 +181,7 @@ input:focus{border-color:var(--moon);outline:0}
    <button class="tb" id="copy">Kopier</button>
   </div>
   <div class="voice" id="voice" hidden><span>Stemme:</span></div>
+  <div class="voice" id="speed" role="group" aria-label="Lesefart"><span>Fart:</span></div>
   <div class="rbar"></div>
   <div id="err"></div>
   <article id="story"></article>
@@ -529,10 +530,32 @@ async function readHakon(){
   if(my===rid)stopRead();
  }catch(e){if(my!==rid)return;stopRead();showErr(e&&e.name==='NotAllowedError'?'Trykk «Les høyt» en gang til for å starte lyden.':voiceErr(e))}
 }
+let spd=.85;try{spd=+localStorage.getItem('ke-speed')||.85}catch(e){}
+const SPEEDS=[[.7,'Veldig rolig'],[.8,'Rolig'],[.9,'Litt rolig'],[1,'Normal']];
+function drawSpeed(){$('#speed').innerHTML='<span>Fart:</span>'+SPEEDS.map(([v,n])=>`<button class="chip" data-sp="${v}" aria-pressed="${Math.abs(v-spd)<.01}">${n}</button>`).join('')}
+function applySpeed(){try{audio.preservesPitch=true;audio.webkitPreservesPitch=true;audio.playbackRate=spd;audio.defaultPlaybackRate=spd}catch(e){}}
+$('#speed').addEventListener('click',e=>{const b=e.target.closest('[data-sp]');if(!b)return;spd=+b.dataset.sp;try{localStorage.setItem('ke-speed',spd)}catch(x){}drawSpeed();applySpeed();
+ if(reading==='enhet'){stopRead();$('#speak').click()}});
+drawSpeed();
+audio.addEventListener('play',applySpeed);audio.addEventListener('loadedmetadata',applySpeed);
+let utts=[];
 function readDevice(){
- reading='enhet';setSpeak(true);synth.cancel();const L=lines(),my=++rid;
- L.forEach((x,k)=>{const u=new SpeechSynthesisUtterance(x.t);u.voice=nbVoice;u.lang=nbVoice.lang;u.rate=.9;u.pitch=1.05;
-  u.onstart=()=>{if(my===rid)mark(x.i)};if(k===L.length-1)u.onend=()=>{if(my===rid)stopRead()};synth.speak(u)});
+ const L=lines(),my=++rid;reading='enhet';setSpeak(true);utts=[];
+ let started=false;
+ const say=k=>{
+  if(my!==rid)return;
+  if(k>=L.length){stopRead();return}
+  const u=new SpeechSynthesisUtterance(L[k].t);utts.push(u);
+  if(nbVoice)u.voice=nbVoice;u.lang=(nbVoice&&nbVoice.lang)||'nb-NO';u.rate=Math.max(.5,spd*.95);u.pitch=1;
+  u.onstart=()=>{started=true;if(my===rid)mark(L[k].i)};
+  u.onend=()=>say(k+1);
+  u.onerror=ev=>{if(my!==rid)return;if(ev.error==='interrupted'||ev.error==='canceled')return;stopRead();showErr('Nora kunne ikke lese ('+ev.error+'). Velg Håkon i stedet.')};
+  synth.speak(u);
+ };
+ if(synth.speaking||synth.pending)synth.cancel();
+ synth.resume&&synth.resume();
+ say(0);
+ setTimeout(()=>{if(my===rid&&!started){stopRead();showErr('Nora svarer ikke på denne enheten. På iPhone og iPad: Innstillinger → Tilgjengelighet → Opplest innhold → Stemmer → Norsk, og last ned Nora. Bruk Håkon så lenge.')}},5000);
 }
 $('#speak').onclick=()=>{
  if(!story)return;

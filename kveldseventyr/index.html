@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#15123a">
+<title>Kveldseventyr</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Eventyr">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#15123a;--sf:#211c55;--sf2:#2c2670;--ink:#fbf6ea;--mu:#bdb6e6;--moon:#ffd35c;--pink:#ff8fb8;--fs:21px;
+--rb:linear-gradient(90deg,#ff6b6b,#ffa94d,#ffd35c,#69db7c,#4dabf7,#b197fc)}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:Fredoka,Nunito,sans-serif;line-height:1.05;margin:0}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:3px solid var(--moon);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.sky{position:relative;height:clamp(230px,40vh,400px);overflow:hidden;background:linear-gradient(#0d0a2b,#15123a 70%)}
+.sky svg{position:absolute;inset:0;width:100%;height:100%}
+.sky .t{position:absolute;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 22px) max(20px,env(safe-area-inset-left)) 0;max-width:1240px;margin:auto}
+.sky h1{font-size:clamp(38px,7vw,64px);font-weight:700;letter-spacing:.5px}
+.sky p{margin:8px 0 0;color:var(--mu);font-size:clamp(16px,2.2vw,19px);max-width:30ch}
+.tw{animation:tw 3s ease-in-out infinite alternate}
+.tw:nth-child(3n){animation-delay:1s}.tw:nth-child(4n){animation-delay:2s}
+@keyframes tw{from{opacity:.35}to{opacity:1}}
+</style>
+<style>
+#login{position:fixed;inset:0;z-index:50;background:linear-gradient(#0d0a2b,#15123a);display:grid;place-items:center;padding:24px max(20px,env(safe-area-inset-left))}
+#login form{width:min(380px,100%);display:flex;flex-direction:column;gap:12px;text-align:center}
+#login svg{width:110px;height:110px;margin:0 auto}
+#login h2{font-size:38px}
+#login p{color:var(--mu);margin:0 0 6px}
+#loginMsg{color:#ffb3b3;font-weight:700;min-height:1.4em}
+body.locked{overflow:hidden}
+.out{margin-top:26px;color:var(--mu);font-size:14px;background:none;text-decoration:underline;min-height:44px}
+</style>
+<section id="login" hidden>
+ <form id="loginForm">
+  <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="44" fill="#ffd35c"/><circle cx="78" cy="48" r="40" fill="#15123a"/><path d="M96 22l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#fff"/></svg>
+  <h2>Kveldseventyr</h2>
+  <p>Logg inn med kontoen din fra Hjem.</p>
+  <input type="email" id="em" autocomplete="username" placeholder="E-post" required>
+  <input type="password" id="pw" autocomplete="current-password" placeholder="Passord" required>
+  <button class="big" id="loginBtn" type="submit">Logg inn</button>
+  <div id="loginMsg" role="alert"></div>
+ </form>
+</section>
+
+<header class="sky">
+<svg viewBox="0 0 1200 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+ <g fill="#fff">
+  <circle class="tw" cx="80" cy="60" r="2"/><circle class="tw" cx="210" cy="140" r="1.6"/><circle class="tw" cx="330" cy="40" r="2.2"/>
+  <circle class="tw" cx="470" cy="110" r="1.5"/><circle class="tw" cx="560" cy="30" r="2"/><circle class="tw" cx="690" cy="90" r="1.7"/>
+  <circle class="tw" cx="760" cy="170" r="1.4"/><circle class="tw" cx="1100" cy="50" r="2"/><circle class="tw" cx="1160" cy="150" r="1.5"/>
+  <circle class="tw" cx="1020" cy="200" r="1.3"/><circle class="tw" cx="410" cy="190" r="1.4"/><circle class="tw" cx="140" cy="210" r="1.6"/>
+  <path class="tw" d="M620 150l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/><path class="tw" d="M1060 110l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>
+ </g>
+ <circle cx="960" cy="105" r="62" fill="#ffd35c"/><circle cx="986" cy="88" r="56" fill="#0f0c30"/>
+ <g fill="none" stroke-width="15" stroke-linecap="round" opacity=".9">
+  <path d="M520 400a280 250 0 0 1 560 0" stroke="#ff6b6b"/><path d="M535 400a265 236 0 0 1 530 0" stroke="#ffa94d"/>
+  <path d="M550 400a250 222 0 0 1 500 0" stroke="#ffd35c"/><path d="M565 400a235 208 0 0 1 470 0" stroke="#69db7c"/>
+  <path d="M580 400a220 194 0 0 1 440 0" stroke="#4dabf7"/><path d="M595 400a205 180 0 0 1 410 0" stroke="#b197fc"/>
+ </g>
+ <path d="M0 330q150-60 320-20t330 0 300-40 250 20v110H0z" fill="#241e5e"/>
+ <g fill="#2f2878">
+  <rect x="720" y="250" width="160" height="110"/><rect x="700" y="210" width="40" height="150"/><rect x="860" y="210" width="40" height="150"/><rect x="780" y="190" width="40" height="80"/>
+  <path d="M696 212l24-40 24 40zM856 212l24-40 24 40zM776 192l24-46 24 46z"/>
+ </g>
+ <g fill="#ffd35c" opacity=".85"><rect x="712" y="240" width="14" height="18" rx="7"/><rect x="872" y="240" width="14" height="18" rx="7"/><rect x="793" y="215" width="14" height="18" rx="7"/><path d="M786 360v-40a14 14 0 0 1 28 0v40z"/></g>
+ <path d="M0 360q200-40 420 0t420-10 360 10v40H0z" fill="#15123a"/>
+</svg>
+<div class="t">
+ <h1>Kveldseventyr</h1>
+ <p>Velg en helt, en skurk og et sted, så lager vi et nytt godnatteventyr.</p>
+</div>
+</header>
+
+<style>
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.grid{display:grid;gap:22px;margin-top:-8px}
+@media(min-width:1000px){.grid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start}.stage{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}}
+.sec{margin:0 0 22px}
+.sec h2{font-size:24px;font-weight:600;margin-bottom:10px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.sec h2 small{font:600 14px Nunito,sans-serif;color:var(--mu)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(102px,1fr));gap:10px}
+.card{background:var(--sf);border-radius:20px;padding:12px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;font-weight:700;font-size:15px;line-height:1.15;text-align:center;border:3px solid transparent;transition:transform .15s,background .15s;min-height:118px}
+.card svg{width:58px;height:58px}
+.card:hover{background:var(--sf2)}
+.card:active{transform:scale(.96)}
+.card[aria-pressed=true]{background:var(--sf2);border-color:var(--moon);box-shadow:0 0 0 1px var(--moon),0 6px 20px #0006}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.field{display:flex;flex-direction:column;gap:6px;flex:1 1 200px}
+.field label{font-weight:700;color:var(--mu);font-size:15px}
+input[type=text],input[type=email],input[type=password]{background:var(--sf);border:2px solid var(--sf2);border-radius:14px;padding:11px 14px;font-size:17px;min-height:48px;width:100%}
+input:focus{border-color:var(--moon);outline:0}
+.chip{background:var(--sf);border-radius:999px;padding:10px 16px;min-height:44px;font-weight:700;font-size:15px;border:2px solid transparent}
+.chip[aria-pressed=true]{border-color:var(--moon);background:var(--sf2)}
+.go{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+.big{flex:1 1 220px;min-height:60px;border-radius:20px;background:var(--moon);color:#2a1d00;font:700 21px Fredoka,sans-serif;box-shadow:0 6px 0 #c9a12f;transition:transform .1s}
+.big:active{transform:translateY(4px);box-shadow:0 2px 0 #c9a12f}
+.big:disabled{opacity:.6}
+.alt{min-height:60px;border-radius:20px;background:var(--sf);font-weight:800;padding:0 20px;flex:0 1 auto}
+</style>
+<main class="wrap">
+<div class="grid">
+<section class="builder" aria-label="Lag et eventyr">
+ <div class="sec">
+  <h2>1. Helten</h2>
+  <div class="row" style="margin-bottom:12px">
+   <div class="field"><label for="nm">Helten heter</label><input type="text" id="nm" value="Ebba" autocomplete="off" maxlength="30"></div>
+   <div class="field"><label for="fr">Med på eventyret <span style="font-weight:600">(valgfritt)</span></label><input type="text" id="fr" placeholder="f.eks. lillebror og bamsen" autocomplete="off" maxlength="80"></div>
+  </div>
+  <div class="cards" id="g-hero" role="group" aria-label="Velg helt"></div>
+ </div>
+ <div class="sec"><h2>2. Skurken</h2><div class="cards" id="g-villain" role="group" aria-label="Velg skurk"></div></div>
+ <div class="sec"><h2>3. Stedet</h2><div class="cards" id="g-place" role="group" aria-label="Velg sted"></div></div>
+ <div class="sec">
+  <h2>4. Litt ekstra</h2>
+  <div class="row" id="g-lesson" role="group" aria-label="Budskap" style="margin-bottom:10px"></div>
+  <div class="row" id="g-len" role="group" aria-label="Lengde"></div>
+ </div>
+ <div class="go">
+  <button class="big" id="make">Lag eventyret</button>
+  <button class="alt" id="rand">Overrask meg</button>
+ </div>
+</section>
+
+<style>
+.stage{background:var(--sf);border-radius:28px;padding:22px clamp(18px,3vw,36px) 26px;position:relative}
+.empty{text-align:center;padding:20px 0 10px;color:var(--mu)}
+.empty svg{width:150px;height:150px;display:block;margin:0 auto 10px}
+.empty h3{color:var(--ink);font-size:26px;margin-bottom:6px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.tb{background:var(--sf2);border-radius:14px;min-height:44px;min-width:44px;padding:0 14px;font-weight:800;font-size:15px;display:inline-flex;align-items:center;gap:8px}
+.tb.on{background:var(--moon);color:#2a1d00}
+.tb svg{width:20px;height:20px}
+.tb:disabled{opacity:.45;cursor:default}
+.voice{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--mu);flex-wrap:wrap;margin:-8px 0 16px}
+.voice .chip{min-height:38px;padding:6px 12px;font-size:14px}
+.rbar{height:6px;border-radius:6px;background:var(--rb);margin:0 0 18px}
+#story h2{font-size:clamp(30px,4vw,40px);font-weight:700;color:var(--moon);margin-bottom:16px}
+#story h3{font-size:22px;color:var(--pink);margin:24px 0 8px}
+#story p{font-size:var(--fs);line-height:1.6;margin:0 0 .9em;max-width:62ch;border-radius:10px;transition:background .3s;padding:2px 6px;margin-inline:-6px}
+#story p.now{background:#ffd35c22;box-shadow:inset 4px 0 0 var(--moon)}
+.wait{display:flex;align-items:center;gap:14px;color:var(--mu);font-weight:700;padding:10px 0}
+.wait svg{width:46px;height:46px;animation:bob 1.4s ease-in-out infinite alternate}
+@keyframes bob{to{transform:translateY(-8px) rotate(8deg)}}
+.after{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.after .tb{min-height:52px;font-size:16px}
+.note{font-size:14px;color:var(--mu);margin-top:12px}
+.err{background:#ff6b6b26;border-radius:14px;padding:10px 14px;margin-bottom:12px;font-weight:700}
+</style>
+<section class="stage" id="stage" aria-live="polite">
+ <div class="empty" id="empty">
+  <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="44" fill="#ffd35c"/><circle cx="78" cy="48" r="40" fill="#211c55"/><path d="M28 70q4 4 8 0M44 78q6 5 12 0" stroke="#2a1d00" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="30" cy="80" r="4" fill="#ff8fb8" opacity=".7"/><path d="M96 22l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#fff"/></svg>
+  <h3>Klar for kveldens eventyr?</h3>
+  <p>Velg helt, skurk og sted, og trykk «Lag eventyret».</p>
+ </div>
+ <div id="read" hidden>
+  <div class="tools">
+   <button class="tb" id="speak"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8a5 5 0 0 1 0 8M18.5 5.5a8.5 8.5 0 0 1 0 13" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span>Les høyt</span></button>
+   <button class="tb" id="smaller" aria-label="Mindre tekst">A−</button>
+   <button class="tb" id="bigger" aria-label="Større tekst">A+</button>
+   <button class="tb" id="save"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z"/></svg><span>Lagre</span></button>
+   <button class="tb" id="copy">Kopier</button>
+  </div>
+  <div class="voice" id="voice" hidden><span>Stemme:</span></div>
+  <div class="rbar"></div>
+  <div id="err"></div>
+  <article id="story"></article>
+  <div class="after" id="after" hidden>
+   <button class="tb" id="more">Fortsett eventyret</button>
+   <button class="tb" id="again">Nytt eventyr, samme valg</button>
+  </div>
+ </div>
+</section>
+</div>
+
+<style>
+.fav{margin-top:30px}
+.fav h2{font-size:26px;margin-bottom:12px}
+.flist{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.fi{background:var(--sf);border-radius:18px;padding:14px 16px;display:flex;gap:10px;align-items:center}
+.fi button.o{flex:1;text-align:left;min-height:44px}
+.fi b{display:block;font-family:Fredoka,sans-serif;font-weight:600;font-size:18px;line-height:1.2}
+.fi small{color:var(--mu)}
+.fi .x{min-width:44px;min-height:44px;border-radius:12px;background:var(--sf2);font-weight:800;font-size:14px;padding:0 10px}
+.fi .x.sure{background:#ff6b6b;color:#fff}
+.fav .none{color:var(--mu)}
+</style>
+<section class="fav" aria-label="Favoritter">
+ <h2>Favoritteventyr</h2>
+ <div class="flist" id="flist"><p class="none">Ingen lagrede eventyr ennå. Trykk på hjertet når dere finner et dere vil høre igjen.</p></div>
+</section>
+<button class="out" id="logout">Logg ut</button>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const svg=(b,v='0 0 64 64')=>`<svg viewBox="${v}" aria-hidden="true">${b}</svg>`;
+const HERO=[
+ {id:'helt',n:'Superhelt',svg:svg('<path d="M22 26l-10 30h40L42 26z" fill="#ff6b6b"/><circle cx="32" cy="18" r="9" fill="#ffd9b8"/><rect x="25" y="26" width="14" height="20" rx="5" fill="#4dabf7"/><path d="M29 33l3-4 3 4-3 4z" fill="#ffd35c"/><path d="M24 14q8-8 16 0" fill="#8a5a2b"/>'),
+  ai:'en superhelt med flagrende kappe som kan fly',who:n=>`${n}, en modig superhelt med rød kappe`,pw:'fløy opp i lufta så kappa blafret'},
+ {id:'prinsesse',n:'Prinsesse',svg:svg('<path d="M10 46l4-26 10 12 8-18 8 18 10-12 4 26z" fill="#ffd35c"/><rect x="10" y="46" width="44" height="8" rx="3" fill="#ffb84d"/><circle cx="32" cy="38" r="4" fill="#ff8fb8"/><circle cx="20" cy="42" r="3" fill="#4dabf7"/><circle cx="44" cy="42" r="3" fill="#69db7c"/>'),
+  ai:'en prinsesse med glitrende krone og tryllestav',who:n=>`prinsesse ${n}, som hadde en glitrende krone`,pw:'løftet tryllestaven sin så det regnet glitter'},
+ {id:'enhjorning',n:'Enhjørning',svg:svg('<path d="M34 6l4 18h-8z" fill="#ffd35c"/><ellipse cx="32" cy="38" rx="16" ry="18" fill="#fff"/><path d="M18 30q-8 10 0 24M16 36q-6 6 0 14" stroke="#b197fc" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M20 26q-4 8 2 14" stroke="#ff8fb8" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="38" cy="36" r="2.6" fill="#2a1d55"/><ellipse cx="40" cy="48" rx="6" ry="4" fill="#ffd0e2"/>'),
+  ai:'et barn som rir på en snill enhjørning som heter Perlemor',who:n=>`${n}, som red på enhjørningen Perlemor`,pw:'galopperte så fort på Perlemor at regnbuestriper lyste bak dem'},
+ {id:'drage',n:'Liten drage',svg:svg('<path d="M20 30L6 18l4 20z M44 30l14-12-4 20z" fill="#38d9a9"/><ellipse cx="32" cy="38" rx="16" ry="16" fill="#69db7c"/><ellipse cx="32" cy="44" rx="9" ry="8" fill="#d3f9d8"/><circle cx="26" cy="32" r="2.6" fill="#1b4332"/><circle cx="38" cy="32" r="2.6" fill="#1b4332"/><path d="M24 22l3-8 3 8M34 22l3-8 3 8" fill="#ffd35c"/><path d="M46 46q10-2 12 6" stroke="#69db7c" stroke-width="5" fill="none" stroke-linecap="round"/>'),
+  ai:'et barn som har en liten, snill drage som heter Gnisten',who:n=>`${n} og den lille dragen Gnisten`,pw:'Gnisten blåste en varm, snill flamme som lyste opp alt'},
+ {id:'havfrue',n:'Havfrue',svg:svg('<path d="M32 8q14 16 2 34l12 12q-12 2-14-6-2 8-14 6l12-12Q20 24 32 8z" fill="#38d9a9"/><path d="M28 18q4 4 8 0M27 26q5 4 10 0M28 34q4 4 8 0" stroke="#0ca678" stroke-width="2" fill="none"/><circle cx="50" cy="14" r="3" fill="none" stroke="#a5d8ff" stroke-width="2"/><circle cx="14" cy="22" r="2" fill="none" stroke="#a5d8ff" stroke-width="2"/>'),
+  ai:'en havfrue med skinnende hale',who:n=>`havfrue-${n} med den skinnende halen`,pw:'svømte rundt og rundt til det ble en glitrende virvel'}
+];
+const VIL=[
+ {id:'boogim',n:'Boogim',s:'Boogim',svg:svg('<path d="M14 20l4-10 6 8 8-12 8 12 6-8 4 10z" fill="#8a5a2b"/><ellipse cx="32" cy="38" rx="20" ry="20" fill="#74b816"/><circle cx="24" cy="32" r="4" fill="#fff"/><circle cx="40" cy="32" r="4" fill="#fff"/><circle cx="25" cy="33" r="2" fill="#222"/><circle cx="41" cy="33" r="2" fill="#222"/><ellipse cx="32" cy="41" rx="5" ry="7" fill="#5c940d"/><path d="M22 50q10 6 20 0" stroke="#2b3a0b" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="29" y="50" width="6" height="6" rx="1" fill="#fff"/>'),
+  ai:'Boogim, et fjollete troll som stjeler tenner fra barn som ikke pusser tennene, for å koke tannsuppe. Helten stopper ham, gjerne med et spark i rumpa, og ringer Tann-Politiet',
+  desc:'Boogim, trollet som stjeler tenner fra barn som ikke pusser dem, for å lage tannsuppe',
+  deed:'Boogim hadde sneket seg inn og fylt en hel pose med tenner til suppegryta si',
+  win:n=>`${n} sparket Boogim rett i rumpa, og så ringte ${n} Tann-Politiet. Ti-tu, ti-tu! De kom susende og tok med seg suppegryta`,
+  after:'Boogim lovet at han heller skulle koke grønnsakssuppe fra nå av.'},
+ {id:'sky',n:'Den grinete skyen',s:'den grinete skyen',svg:svg('<path d="M16 44a10 10 0 0 1 2-20 14 14 0 0 1 27-2 10 10 0 0 1 3 22z" fill="#adb5bd"/><path d="M24 30l5 2M40 30l-5 2" stroke="#495057" stroke-width="3" stroke-linecap="round"/><path d="M26 40q6-5 12 0" stroke="#495057" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M22 50l-2 6M32 50l-2 6M42 50l-2 6" stroke="#74c0fc" stroke-width="3" stroke-linecap="round"/>'),
+  ai:'Grå-Gunnar, en grinete sky som suger opp alle farger fordi han føler seg ensom',
+  desc:'den grinete skyen Grå-Gunnar, som ikke likte farger',
+  deed:'skyen hadde sugd opp alle fargene i regnbuen, så alt ble grått og trist',
+  win:n=>`${n} kilte skyen på magen helt til den begynte å fnise. Og når skyer fniser, drysser fargene ut igjen`,
+  after:'Grå-Gunnar ble så glad at han lagde sin helt egen regnbue.'},
+ {id:'sokk',n:'Sokketyven',s:'Sokketyven',svg:svg('<path d="M24 6h18v30l10 10a8 8 0 0 1-12 10L24 42z" fill="#ff8787"/><path d="M24 14h18M24 22h18M24 30h18" stroke="#fff" stroke-width="4"/><rect x="20" y="12" width="26" height="8" rx="4" fill="#212529"/><circle cx="28" cy="16" r="2" fill="#fff"/><circle cx="38" cy="16" r="2" fill="#fff"/>'),
+  ai:'Sokketyven, en liten luring med stripete maske som stjeler venstresokker fordi han fryser på føttene',
+  desc:'Sokketyven, en liten luring med stripete maske',
+  deed:'Sokketyven hadde stjålet alle venstresokkene i hele landet, så alle måtte gå med kalde tær',
+  win:n=>`${n} fulgte sporet av bittesmå fotspor og fant et kjempestort sokkeberg. «Hvorfor tar du sokkene?» spurte ${n}. «Jeg fryser sånn på føttene,» snufset Sokketyven. Så ${n} ga ham et par tjukke, varme ullsokker`,
+  after:'Sokketyven leverte tilbake hver eneste sokk.'},
+ {id:'heks',n:'Snørrehekset',s:'Snørrehekset',svg:svg('<path d="M32 4l14 34H18z" fill="#7048e8"/><ellipse cx="32" cy="40" rx="24" ry="6" fill="#5f3dc4"/><rect x="20" y="32" width="24" height="5" fill="#ffd35c"/><path d="M48 12l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM12 20l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z" fill="#ff8fb8"/><circle cx="32" cy="52" r="5" fill="#a9e34b"/>'),
+  ai:'Hattifnatta, et litt forvirret hekse-snørr som nyser glitter over alt',
+  desc:'Snørrehekset Hattifnatta, som nøs glitter over alt',
+  deed:'hun nøs så mye at alt var dekket av klissete glitter, og ingen fant veien hjem',
+  win:n=>`${n} ga henne et stort lommetørkle og en kopp varm te med honning. «Atsjo… ah,» sa hun. Og så stoppet nysingen`,
+  after:'Hattifnatta feide sammen glitteret og hengte det opp som stjerner på himmelen.'}
+];
+const PL=[
+ {id:'regnbue',n:'Regnbueslottet',svg:svg('<path d="M6 44a26 26 0 0 1 52 0" fill="none" stroke="#ff6b6b" stroke-width="4"/><path d="M11 44a21 21 0 0 1 42 0" fill="none" stroke="#ffd35c" stroke-width="4"/><path d="M16 44a16 16 0 0 1 32 0" fill="none" stroke="#4dabf7" stroke-width="4"/><rect x="22" y="36" width="20" height="20" fill="#e599f7"/><rect x="18" y="30" width="7" height="26" fill="#cc5de8"/><rect x="39" y="30" width="7" height="26" fill="#cc5de8"/><path d="M28 56v-8a4 4 0 0 1 8 0v8z" fill="#5f3dc4"/>'),
+  open:'Langt borte, på toppen av en sky, lå Regnbueslottet. Tårnene var røde, oransje, gule, grønne, blå og lilla.'},
+ {id:'skog',n:'Trollskogen',svg:svg('<path d="M18 8l12 22h-6l10 18H2l10-18H6z" fill="#2f9e44"/><path d="M44 14l10 18h-5l9 16H30l9-16h-5z" fill="#40c057"/><rect x="16" y="48" width="4" height="8" fill="#8a5a2b"/><rect x="42" y="48" width="4" height="8" fill="#8a5a2b"/><circle cx="34" cy="56" r="3" fill="#ff6b6b"/><rect x="33" y="56" width="2" height="4" fill="#fff"/>'),
+  open:'Dypt inne i Trollskogen, der grantrærne er så høye at de kiler månen på magen, var det stille og fint.'},
+ {id:'hav',n:'Under havet',svg:svg('<path d="M4 20q7-6 14 0t14 0 14 0 14 0" stroke="#4dabf7" stroke-width="4" fill="none"/><path d="M22 40q10-10 20 0-10 10-20 0z" fill="#ffa94d"/><path d="M42 40l8-6v12z" fill="#ffa94d"/><circle cx="27" cy="38" r="1.8" fill="#222"/><circle cx="14" cy="34" r="3" fill="none" stroke="#a5d8ff" stroke-width="2"/><circle cx="18" cy="26" r="2" fill="none" stroke="#a5d8ff" stroke-width="2"/><path d="M10 60q2-12-2-18M54 60q-2-10 3-16" stroke="#38d9a9" stroke-width="4" fill="none" stroke-linecap="round"/>'),
+  open:'Nede på bunnen av havet, der fiskene lyser som små lykter, var vannet varmt og blått.'},
+ {id:'mane',n:'På månen',svg:svg('<circle cx="30" cy="34" r="22" fill="#ffe8a3"/><circle cx="22" cy="28" r="4" fill="#f4d27a"/><circle cx="36" cy="42" r="6" fill="#f4d27a"/><circle cx="38" cy="24" r="3" fill="#f4d27a"/><path d="M52 8l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fff"/>'),
+  open:'Høyt oppe på månen, der alt er sølvgrått og man kan hoppe kjempehøyt, var det kveld.'},
+ {id:'bhg',n:'Barnehagen',svg:svg('<path d="M8 30L32 12l24 18z" fill="#ff6b6b"/><rect x="12" y="30" width="40" height="26" fill="#ffd35c"/><rect x="18" y="36" width="9" height="9" fill="#4dabf7"/><rect x="37" y="36" width="9" height="9" fill="#4dabf7"/><path d="M28 56V46h8v10z" fill="#8a5a2b"/><circle cx="52" cy="12" r="6" fill="#ffd35c"/>'),
+  open:'I barnehagen lekte alle barna ute i sandkassa, og sola skinte varmt.'}
+];
+const LES=[
+ {id:'moro',n:'Bare moro',ai:'',t:''},
+ {id:'tenner',n:'Pusse tenner',ai:'Budskap: det er lurt å pusse tennene morgen og kveld.',t:'Og husk: når man pusser tennene morgen og kveld, har Boogim ingenting å hente.'},
+ {id:'dele',n:'Dele med andre',ai:'Budskap: det er fint å dele med andre.',t:'For alt blir litt morsommere når man deler.'},
+ {id:'modig',n:'Være modig',ai:'Budskap: man kan være modig selv om man er litt redd.',t:'Man kan nemlig være modig selv om man er litt redd.'},
+ {id:'seng',n:'Sove i egen seng',ai:'Budskap: det er trygt og koselig å sove i sin egen seng.',t:'Og den natta sov alle trygt og godt i hver sin seng.'}
+];
+const LEN=[{id:'kort',n:'Kort (2 min)'},{id:'lang',n:'Lang (5 min)'}];
+
+let sel={hero:'helt',villain:'boogim',place:'regnbue',lesson:'moro',len:'kort'};
+try{const s=JSON.parse(localStorage.getItem('ke-sel')||'null');if(s)sel={...sel,...s};const n=localStorage.getItem('ke-nm');if(n)$('#nm').value=n}catch(e){}
+
+const groups={hero:[HERO,'#g-hero','card'],villain:[VIL,'#g-villain','card'],place:[PL,'#g-place','card'],lesson:[LES,'#g-lesson','chip'],len:[LEN,'#g-len','chip']};
+function drawGroups(){
+ for(const [k,[arr,el,cls]] of Object.entries(groups)){
+  $(el).innerHTML=arr.map(x=>`<button class="${cls}" data-g="${k}" data-id="${x.id}" aria-pressed="${sel[k]===x.id}">${x.svg||''}<span>${x.n}</span></button>`).join('');
+ }
+}
+drawGroups();
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-g]');if(!b)return;
+ sel[b.dataset.g]=b.dataset.id;
+ b.parentElement.querySelectorAll('[data-g]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+ try{localStorage.setItem('ke-sel',JSON.stringify(sel))}catch(e){}
+});
+$('#rand').onclick=()=>{
+ const pick=a=>a[Math.floor(Math.random()*a.length)].id;
+ sel.hero=pick(HERO);sel.villain=pick(VIL);sel.place=pick(PL);drawGroups();make();
+};
+
+/* supabase */
+const SB_URL='https://qrhbqviguabvzafoptxk.supabase.co',SB_KEY='sb_publishable_dynn4I22O-LxdcdhJMlQog_3caULsTD';
+const sb=window.supabase.createClient(SB_URL,SB_KEY);
+let session=null;
+function gate(){$('#login').hidden=!!session;document.body.classList.toggle('locked',!session);if(session)loadFavs()}
+sb.auth.getSession().then(({data})=>{session=data.session;gate()});
+sb.auth.onAuthStateChange((ev,s)=>{const had=!!session;session=s;if(had!==!!s)gate()});
+$('#loginForm').addEventListener('submit',async e=>{
+ e.preventDefault();const b=$('#loginBtn'),m=$('#loginMsg');b.disabled=true;m.textContent='';
+ const {error}=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});
+ b.disabled=false;if(error)m.textContent='Feil e-post eller passord. Bruk samme innlogging som i Hjem.';
+});
+$('#logout').onclick=()=>{stopRead();sb.auth.signOut()};
+
+async function fn(name,body){
+ const {data}=await sb.auth.getSession();const tok=data.session&&data.session.access_token;
+ return fetch(`${SB_URL}/functions/v1/${name}`,{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY,Authorization:'Bearer '+tok},body:JSON.stringify(body)});
+}
+async function fail(r){let j={};try{j=await r.json()}catch(e){}return {code:j.error||('http_'+r.status),status:j.status,detail:j.detail||''}}
+
+async function streamStory(prompt,onText){
+ const r=await fn('bedtime-story',{prompt});
+ if(!r.ok||!r.body)throw await fail(r);
+ const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='';
+ for(;;){
+  const {done,value}=await rd.read();if(done)break;
+  buf+=dec.decode(value,{stream:true});let i;
+  while((i=buf.indexOf('\n'))>=0){
+   const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
+   if(!line.startsWith('data:'))continue;
+   let ev;try{ev=JSON.parse(line.slice(5).trim())}catch(e){continue}
+   if(ev.type==='content_block_delta'&&ev.delta&&ev.delta.type==='text_delta'){text+=ev.delta.text;onText(text)}
+   else if(ev.type==='error')throw {code:'anthropic',detail:(ev.error&&ev.error.message)||''};
+  }
+ }
+ return text;
+}
+function storyErr(e){
+ const c=e&&e.code;
+ if(c==='missing_anthropic_key')return 'Anthropic-nøkkelen er ikke lagt inn i Supabase ennå, så her er et eventyr fra byggeklossene.';
+ if(c==='not_family')return 'Kontoen din er ikke med i familien i Hjem ennå.';
+ if(c==='anthropic'&&e.status===401)return 'Anthropic-nøkkelen ser ut til å være feil. Her er et eventyr fra byggeklossene.';
+ if(c==='anthropic'&&e.status===429)return 'Litt for mange eventyr på kort tid. Her er et fra byggeklossene.';
+ return 'Fikk ikke laget et nytt eventyr akkurat nå. Her er et fra byggeklossene i stedet.';
+}
+
+/* story state */
+let story=null,busy=false;
+const name=()=>($('#nm').value.trim()||'Ebba');
+const friends=()=>$('#fr').value.trim();
+const get=(a,id)=>a.find(x=>x.id===id)||a[0];
+$('#nm').addEventListener('change',()=>{try{localStorage.setItem('ke-nm',$('#nm').value.trim())}catch(e){}});
+
+function rules(){return 'Regler: korte, enkle setninger som en fireåring forstår. Varmt og morsomt, aldri skummelt. Skurken blir overvunnet med mot, humor eller vennlighet, og ingen blir skadet (et klovnete spark i rumpa er greit). Gjerne lydord og en liten gjentakelse barnet kan si med. Ingen markdown, ingen overskrifter, ingen emojier.'}
+function prompt(){
+ const h=get(HERO,sel.hero),v=get(VIL,sel.villain),p=get(PL,sel.place),l=get(LES,sel.lesson),f=friends();
+ return `Skriv et nytt, originalt godnatteventyr på norsk bokmål for et barn på fire år.
+Helten: ${name()}, ${h.ai}.
+Skurken: ${v.ai}.
+Stedet: ${p.n}.
+${f?'Med på eventyret: '+f+'.':''}
+${l.ai}
+Lengde: ${sel.len==='lang'?'ca. 550 ord, 9–11 korte avsnitt':'ca. 260 ord, 5–6 korte avsnitt'}.
+${rules()} Rolig slutt der helten legger seg og sovner. Avslutt med «Snipp, snapp, snute, så er eventyret ute.»
+Format: første linje er bare tittelen. Så en tom linje. Så avsnittene, med en tom linje mellom hvert.`;
+}
+function parse(text,withTitle){
+ const lines=text.replace(/\r/g,'').split('\n');
+ let title='';
+ if(withTitle){while(lines.length&&!lines[0].trim())lines.shift();title=(lines.shift()||'').replace(/^[#*\s]+|[*\s]+$/g,'').replace(/^tittel:\s*/i,'')}
+ const paras=lines.join('\n').split(/\n\s*\n/).map(s=>s.replace(/\s*\n\s*/g,' ').replace(/^[#*]+\s*/,'').trim()).filter(Boolean);
+ return {title,paras};
+}
+function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
+function template(cont){
+ const n=name(),h=get(HERO,sel.hero),v=get(VIL,sel.villain),p=get(PL,sel.place),l=get(LES,sel.lesson),f=friends();
+ if(cont){return {paras:[
+  `Neste kveld kikket ${n} ut av vinduet. Der satt ${v.s} og vinket! «Kan jeg få være med på eventyr i kveld?» spurte ${v.s} forsiktig.`,
+  `«Ja, hvis du er snill,» sa ${n}. Så dro de av sted sammen, og ${h.pw}.`,
+  `De lekte gjemsel bak skyene, telte stjerner og fant en liten stein som lyste som en nattlampe.`,
+  `«Takk for at du ble vennen min,» hvisket ${v.s}. ${n} smilte og gjespet et kjempegjesp.`,
+  `Så var det hjem, pusse tennene og krype under dyna. Snipp, snapp, snute, så er eventyret ute.`]}}
+ const P=[
+  `${p.open} Der bodde ${h.who(n)}.`,
+  `En kveld skjedde det noe rart. Det var ${v.desc}! ${cap(v.deed)}.`,
+  `«Dette fikser jeg!» sa ${n}${f?', og '+f+' ble med, for sammen er man sterkest':''}. Så ${h.pw}.`
+ ];
+ if(sel.len==='lang')P.push(
+  `På veien måtte de over en vaklevoren bro som sa knirk, knark, knirk. De listet seg forbi en kjempe som snorket så høyt at trærne ristet, og krøp gjennom en tunnel som luktet kanelboller.`,
+  `«Er vi snart fremme?» spurte noen. «Bare litt til,» sa ${n}. «Én, to, tre – vi klarer det!»`,
+  `Og der, bak en stor stein, fant de ${v.s}.`);
+ P.push(`${v.win(n)}.`,`${v.after}${l.t?' '+l.t:''}`,`Så dro ${n} hjem, pusset tennene, krøp under dyna og sov søtt hele natta. Snipp, snapp, snute, så er eventyret ute.`);
+ return {title:`${n} og ${v.s}`,paras:P};
+}
+
+/* render */
+const sEl=$('#story');
+function render(st,streaming){
+ sEl.textContent='';
+ if(st.title){const h=document.createElement('h2');h.textContent=st.title;sEl.append(h)}
+ st.paras.forEach((t,i)=>{
+  if(t.startsWith('§')){const h=document.createElement('h3');h.textContent=t.slice(1);sEl.append(h);return}
+  const p=document.createElement('p');p.textContent=t;p.dataset.i=i;sEl.append(p);
+ });
+ if(streaming)sEl.append(waitEl());
+}
+function waitEl(){const d=document.createElement('div');d.className='wait';d.innerHTML='<svg viewBox="0 0 64 64"><path d="M38 6a26 26 0 1 0 20 38A22 22 0 0 1 38 6z" fill="#ffd35c"/></svg><span>Eventyret skrives…</span>';return d}
+function showErr(m){$('#err').textContent='';if(m){const d=document.createElement('div');d.className='err';d.textContent=m;$('#err').append(d)}}
+
+async function make(){
+ if(busy)return;busy=true;stopRead();
+ $('#empty').hidden=true;$('#read').hidden=false;$('#after').hidden=true;showErr('');
+ $('#make').disabled=true;$('#make').textContent='Lager eventyr…';
+ if(innerWidth<1000)$('#stage').scrollIntoView({behavior:'smooth',block:'start'});
+ const meta={hero:sel.hero,villain:sel.villain,place:sel.place,name:name()};
+ sEl.textContent='';sEl.append(waitEl());
+ let st=null;
+ try{
+  const t=await streamStory(prompt(),text=>render(parse(text,true),true));
+  st=parse(t,true);if(!st.paras.length)throw {code:'empty'};
+ }catch(e){st=null;showErr(storyErr(e))}
+ if(!st)st=template(false);
+ story={...st,...meta,t:Date.now(),saved:null};
+ render(story);
+ $('#after').hidden=false;setSaved(false);
+ $('#make').disabled=false;$('#make').textContent='Lag eventyret';busy=false;
+}
+$('#make').onclick=()=>make();
+$('#again').onclick=()=>make();
+
+$('#more').onclick=async()=>{
+ if(busy||!story)return;busy=true;stopRead();showErr('');
+ const btn=$('#more');btn.disabled=true;btn.textContent='Skriver videre…';
+ const k=story.paras.filter(x=>x.startsWith('§')).length+2;
+ const base={...story,paras:[...story.paras,'§Kapittel '+k]};
+ let add=null;
+ try{
+  const body=story.paras.filter(x=>!x.startsWith('§')).join('\n\n');
+  const t=await streamStory(`Her er et godnatteventyr på norsk bokmål for et barn på fire år:\n\n${story.title}\n\n${body}\n\nSkriv kapittel ${k}: et nytt, lite eventyr med de samme figurene, ca. 250 ord i 5–6 korte avsnitt. ${rules()} Rolig slutt der helten sovner, og avslutt med «Snipp, snapp, snute, så er eventyret ute.» Ingen tittel, bare avsnittene med en tom linje mellom.`,
+   text=>render({...base,paras:[...base.paras,...parse(text,false).paras]},true));
+  add=parse(t,false).paras;if(!add.length)add=null;
+ }catch(e){showErr(storyErr(e))}
+ if(!add)add=template(true).paras;
+ story.paras.push('§Kapittel '+k,...add);
+ render(story);
+ const hs=sEl.querySelectorAll('h3');hs.length&&hs[hs.length-1].scrollIntoView({behavior:'smooth',block:'start'});
+ btn.disabled=false;btn.textContent='Fortsett eventyret';busy=false;
+ if(story.saved)saveStory();
+};
+
+/* text size */
+let fs=21;try{fs=+localStorage.getItem('ke-fs')||21}catch(e){}
+const setFs=v=>{fs=Math.max(16,Math.min(32,v));document.documentElement.style.setProperty('--fs',fs+'px');try{localStorage.setItem('ke-fs',fs)}catch(e){}};
+setFs(fs);
+$('#smaller').onclick=()=>setFs(fs-2);$('#bigger').onclick=()=>setFs(fs+2);
+
+$('#copy').onclick=async()=>{
+ if(!story)return;
+ const txt=[story.title,...story.paras.map(p=>p.startsWith('§')?p.slice(1).toUpperCase():p)].join('\n\n');
+ try{await navigator.clipboard.writeText(txt);$('#copy').textContent='Kopiert!'}catch(e){$('#copy').textContent='Kunne ikke kopiere'}
+ setTimeout(()=>$('#copy').textContent='Kopier',1800);
+};
+
+/* reading aloud: Håkon (ElevenLabs) or the device's Norwegian voice */
+const audio=new Audio();audio.preload='auto';audio.setAttribute('playsinline','');
+let reading=null,rid=0,wake=null,voiceMode='hakon',nbVoice=null;
+const clips=new Map();
+const synth=window.speechSynthesis;
+function silent(){const n=800,b=new ArrayBuffer(44+n),v=new DataView(b),w=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+ w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);for(let i=0;i<n;i++)v.setUint8(44+i,128);
+ return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+const SILENT=silent();
+function setupVoices(){
+ const pickV=()=>{try{const vs=synth?synth.getVoices():[];nbVoice=vs.find(v=>/^(nb|no|nn)\b/i.test(v.lang)&&/nora/i.test(v.name))||vs.find(v=>/^(nb|no|nn)\b/i.test(v.lang))||null}catch(e){nbVoice=null}drawVoice()};
+ pickV();if(synth&&'onvoiceschanged' in synth)synth.onvoiceschanged=pickV;
+}
+function drawVoice(){
+ const opts=[['hakon','Håkon']];if(nbVoice)opts.push(['enhet',nbVoice.name.split(/[\s(]/)[0]+' (gratis)']);
+ try{const s=localStorage.getItem('ke-voice2');if(opts.find(o=>o[0]===s))voiceMode=s}catch(e){}
+ if(!opts.find(o=>o[0]===voiceMode))voiceMode='hakon';
+ const v=$('#voice');v.hidden=opts.length<2;
+ v.innerHTML='<span>Stemme:</span>'+opts.map(o=>`<button class="chip" data-v="${o[0]}" aria-pressed="${o[0]===voiceMode}">${o[1].replace(/[<>&"]/g,'')}</button>`).join('');
+}
+$('#voice').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;stopRead();voiceMode=b.dataset.v;try{localStorage.setItem('ke-voice2',voiceMode)}catch(x){}drawVoice()});
+setupVoices();
+function mark(i){sEl.querySelectorAll('p').forEach(p=>p.classList.toggle('now',+p.dataset.i===i));const p=sEl.querySelector(`p[data-i="${i}"]`);p&&p.scrollIntoView({behavior:'smooth',block:'center'})}
+function lines(){const out=[];if(story.title)out.push({i:-1,t:story.title});story.paras.forEach((t,i)=>out.push({i,t:t.startsWith('§')?t.slice(1):t}));return out}
+function setSpeak(on,label){$('#speak').classList.toggle('on',on);$('#speak span').textContent=label||(on?'Stopp':'Les høyt')}
+function stopRead(){
+ rid++;
+ try{audio.pause();audio.onended&&audio.onended()}catch(e){}
+ if(synth){try{synth.cancel()}catch(e){}}
+ reading=null;setSpeak(false);sEl.querySelectorAll('p.now').forEach(p=>p.classList.remove('now'));
+ if(wake){wake.release().catch(()=>{});wake=null}
+}
+function clip(L,k){
+ const t=L[k].t;
+ if(!clips.has(t)){
+  const p=fn('bedtime-voice',{text:t,prev:L[k-1]?L[k-1].t:'',next:L[k+1]?L[k+1].t:''})
+   .then(async r=>{if(!r.ok)throw await fail(r);return URL.createObjectURL(await r.blob())});
+  p.catch(()=>clips.delete(t));clips.set(t,p);
+ }
+ return clips.get(t);
+}
+function voiceErr(e){
+ const c=e&&e.code,d=String(e&&e.detail||'');
+ if(c==='missing_elevenlabs_key')return 'ElevenLabs-nøkkelen er ikke lagt inn i Supabase ennå.';
+ if(c==='not_family')return 'Kontoen din er ikke med i familien i Hjem ennå.';
+ if(/voice_not_found|not found/i.test(d))return 'Fant ikke Håkon. Legg ham til under «My Voices» på ElevenLabs, så virker det.';
+ if(/quota|credits/i.test(d))return 'Tomt for ElevenLabs-kreditter denne måneden.';
+ if(e&&e.status===401)return 'ElevenLabs-nøkkelen ser ut til å være feil.';
+ return 'Håkon kunne ikke lese akkurat nå. Prøv igjen om litt.';
+}
+async function readHakon(){
+ const my=++rid;reading='hakon';
+ audio.src=SILENT;audio.play().catch(()=>{});            // unlock audio inside the tap (iOS)
+ try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}
+ const L=lines();
+ try{
+  for(let k=0;k<L.length;k++){
+   if(my!==rid)return;
+   setSpeak(true,k===0?'Henter Håkon…':'Stopp');
+   const url=await clip(L,k);if(my!==rid)return;
+   if(L[k+1])clip(L,k+1).catch(()=>{});
+   mark(L[k].i);setSpeak(true);
+   await new Promise((res,rej)=>{audio.onended=res;audio.onerror=()=>rej({code:'play'});audio.src=url;audio.play().catch(rej)});
+  }
+  if(my===rid)stopRead();
+ }catch(e){if(my!==rid)return;stopRead();showErr(e&&e.name==='NotAllowedError'?'Trykk «Les høyt» en gang til for å starte lyden.':voiceErr(e))}
+}
+function readDevice(){
+ reading='enhet';setSpeak(true);synth.cancel();const L=lines(),my=++rid;
+ L.forEach((x,k)=>{const u=new SpeechSynthesisUtterance(x.t);u.voice=nbVoice;u.lang=nbVoice.lang;u.rate=.9;u.pitch=1.05;
+  u.onstart=()=>{if(my===rid)mark(x.i)};if(k===L.length-1)u.onend=()=>{if(my===rid)stopRead()};synth.speak(u)});
+}
+$('#speak').onclick=()=>{
+ if(!story)return;
+ if(reading){stopRead();return}
+ showErr('');
+ if(voiceMode==='enhet'&&nbVoice&&synth)readDevice();else readHakon();
+};
+
+/* favourites, shared with the family in Hjem */
+let favs=[];
+async function loadFavs(){
+ const {data,error}=await sb.from('bedtime_stories').select('id,title,paras,hero,villain,place,hero_name,created_at').order('created_at',{ascending:false}).limit(60);
+ if(error)return;
+ favs=(data||[]).map(r=>({...r,name:r.hero_name,t:Date.parse(r.created_at)}));drawFavs();
+}
+function drawFavs(){
+ const el=$('#flist');el.textContent='';
+ if(!favs.length){const p=document.createElement('p');p.className='none';p.textContent='Ingen lagrede eventyr ennå. Trykk «Lagre» når dere finner et dere vil høre igjen.';el.append(p);return}
+ favs.forEach(f=>{
+  const d=document.createElement('div');d.className='fi';
+  const o=document.createElement('button');o.className='o';
+  const b=document.createElement('b');b.textContent=f.title;const s=document.createElement('small');
+  s.textContent=[get(PL,f.place).n,new Date(f.t||Date.now()).toLocaleDateString('nb-NO',{day:'numeric',month:'short'})].join(' · ');
+  o.append(b,s);o.onclick=()=>{stopRead();story={...f,paras:[...f.paras],saved:f.id};$('#empty').hidden=true;$('#read').hidden=false;$('#after').hidden=false;showErr('');render(story);setSaved(true);$('#stage').scrollIntoView({behavior:'smooth',block:'start'})};
+  const x=document.createElement('button');x.className='x';x.textContent='Slett';x.setAttribute('aria-label','Slett '+f.title);
+  x.onclick=()=>{if(!x.classList.contains('sure')){x.classList.add('sure');x.textContent='Sikker?';setTimeout(()=>{x.classList.remove('sure');x.textContent='Slett'},3000);return}delFav(f.id)};
+  d.append(o,x);el.append(d);
+ });
+}
+function setSaved(on){$('#save').classList.toggle('on',on);$('#save span').textContent=on?'Lagret':'Lagre'}
+async function saveStory(){
+ if(!story)return;
+ const rec={title:story.title,paras:story.paras,hero:story.hero,villain:story.villain,place:story.place,hero_name:story.name};
+ if(story.saved){await sb.from('bedtime_stories').update({paras:story.paras}).eq('id',story.saved);loadFavs();return}
+ setSaved(true);
+ const {data,error}=await sb.from('bedtime_stories').insert(rec).select('id').single();
+ if(error){setSaved(false);showErr('Fikk ikke lagret eventyret. Prøv igjen.');return}
+ story.saved=data.id;loadFavs();
+}
+async function delFav(id){
+ await sb.from('bedtime_stories').delete().eq('id',id);
+ if(story&&story.saved===id){story.saved=null;setSaved(false)}
+ loadFavs();
+}
+$('#save').onclick=()=>{if(story&&!story.saved)saveStory()};
+}
+
+</script>
+</body>
+</html>

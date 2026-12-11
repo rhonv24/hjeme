@@ -53,8 +53,9 @@ body.locked{overflow:hidden}
   <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="44" fill="#ffd35c"/><circle cx="78" cy="48" r="40" fill="#15123a"/><path d="M96 22l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#fff"/></svg>
   <h2>Kveldseventyr</h2>
   <p>Logg inn med kontoen din fra Hjem.</p>
-  <input type="email" id="em" autocomplete="username" placeholder="E-post" required>
-  <input type="password" id="pw" autocomplete="current-password" placeholder="Passord" required>
+  <input type="email" id="em" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="E-post" required>
+  <input type="password" id="pw" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Passord" required>
+  <label style="display:flex;gap:8px;align-items:center;justify-content:center;color:var(--mu);font-size:15px;min-height:44px"><input type="checkbox" id="showpw" style="width:20px;height:20px"> Vis passord</label>
   <button class="big" id="loginBtn" type="submit">Logg inn</button>
   <div id="loginMsg" role="alert"></div>
  </form>
@@ -303,9 +304,12 @@ sb.auth.getSession().then(({data})=>{session=data.session;gate()});
 sb.auth.onAuthStateChange((ev,s)=>{const had=!!session;session=s;if(had!==!!s)gate()});
 $('#loginForm').addEventListener('submit',async e=>{
  e.preventDefault();const b=$('#loginBtn'),m=$('#loginMsg');b.disabled=true;m.textContent='';
- const {error}=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});
- b.disabled=false;if(error)m.textContent='Feil e-post eller passord. Bruk samme innlogging som i Hjem.';
+ const em=$('#em').value.trim().toLowerCase();try{localStorage.setItem('ke-email',em)}catch(x){}
+ const {error}=await sb.auth.signInWithPassword({email:em,password:$('#pw').value});
+ b.disabled=false;if(error)m.textContent=/invalid login/i.test(error.message)?'Feil e-post eller passord. Bruk samme innlogging som i Hjem.':'Kunne ikke logge inn: '+error.message;
 });
+$('#showpw').onchange=e=>{$('#pw').type=e.target.checked?'text':'password'};
+try{const v=localStorage.getItem('ke-email')||JSON.parse(localStorage.getItem('hjem.email')||'""');if(v)$('#em').value=v}catch(x){try{const v=localStorage.getItem('hjem.email');if(v)$('#em').value=v}catch(y){}}
 $('#logout').onclick=()=>{stopRead();sb.auth.signOut()};
 
 async function fn(name,body){

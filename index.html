@@ -213,6 +213,33 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
 .ov{background:rgba(5,10,14,.55)}
 /* food: dinner / shopping / matpakke */
 .food-seg{margin:0 0 4px}
+/* trips */
+.plan-seg{grid-template-columns:repeat(2,minmax(0,1fr));margin:0 0 14px;max-width:420px}
+#s-trips{max-width:720px}
+.trip-hd h2{font-size:22px}
+.pass{margin-top:12px}.meter{height:10px;border-radius:99px;background:var(--glass2);border:1px solid var(--line);overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;background:var(--teal);border-radius:99px}.meter i.over{background:var(--coral)}
+.bad{color:var(--coral)}
+.tl{list-style:none;margin:16px 0 0;padding:0 0 0 20px;position:relative;display:grid;gap:8px}
+.tl::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:var(--line);border-radius:2px}
+.leg{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;padding:8px 10px;border-radius:14px;color:var(--ink);min-height:44px}
+.leg:hover{background:var(--glass)}
+.mi{width:22px;height:22px;flex:none;fill:none;stroke:var(--teal);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;margin-top:2px}
+.stopc{position:relative;margin-left:-20px;width:calc(100% + 20px)}
+.num{width:30px;height:30px;border-radius:50%;background:var(--teal);color:var(--on);font-weight:800;display:grid;place-items:center;flex:none;font-size:14px}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px}
+.tag.flag.warn{border-color:var(--sun);background:light-dark(#fff4d6,#3a2f10);color:var(--ink)}
+.tag.flag.bad{border-color:var(--coral);background:light-dark(#fde7e1,#3d1f18);color:var(--ink)}
+.ti{align-items:flex-start}.col-act{display:grid;justify-items:end;gap:4px}
+.stbtn{cursor:pointer;min-height:32px}.stbtn.st-shortlist{border-color:var(--teal)}.stbtn.st-booked,.stbtn.st-done{background:var(--teal);color:var(--on);border-color:transparent}
+.ti.done .ttl{text-decoration:line-through;opacity:.6}
+.stepper{display:flex;align-items:center;gap:12px;margin-left:auto}.stepper .btn{width:44px;padding:0}
+.sug{margin-top:10px;display:grid;gap:8px}
+#geoList .item{min-height:44px}
+#s-trips a,.sheet a.lk{color:var(--teal);text-decoration:underline;text-underline-offset:2px}
+#s-trips .acts,.sheet .acts{flex-wrap:wrap}#s-trips .acts .btn,.sheet .acts .btn{white-space:nowrap}
+.sug .mute.small,.ti .mute.small{display:block;margin-top:2px}
+.ttl+.mute.small{white-space:nowrap}
 .food-seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .cnt{min-width:20px;height:20px;border-radius:10px;padding:0 6px;background:var(--coral);color:light-dark(#fff,#2a0f07);font-size:12px;font-weight:800;display:inline-grid;place-items:center}
 .sub{display:none}.sub.on{display:block}.sub:not(.on){display:none!important}
@@ -308,6 +335,7 @@ a.calopt{color:inherit;text-decoration:none}
     <div id="wx"></div>
     </div><div class="col">
     <div id="invites" hidden><h2>Invitations</h2><div class="list" id="invList"></div></div>
+    <div id="tripNext" hidden></div>
     <h2>Next up <button class="lk" data-go="plan">Calendar</button></h2>
     <div class="list" id="nextUp"></div>
     <h2>Reminders <button class="lk" data-act="newRem">Add</button></h2>
@@ -320,6 +348,11 @@ a.calopt{color:inherit;text-decoration:none}
   </section>
 
   <section class="tab" id="t-plan">
+    <div class="seg plan-seg" role="tablist" aria-label="Plan">
+      <button data-psub="cal" role="tab">Calendar</button>
+      <button data-psub="trips" role="tab">Trips</button>
+    </div>
+    <div class="sub on" id="s-cal">
     <div class="cols"><div class="col">
     <div class="card glass">
       <div class="mon"><button class="nav" data-act="prevM" aria-label="Previous month">&#8249;</button><b id="monL"></b><button class="nav" data-act="nextM" aria-label="Next month">&#8250;</button></div>
@@ -332,6 +365,8 @@ a.calopt{color:inherit;text-decoration:none}
     <h2>All open reminders</h2>
     <div class="list" id="remAll"></div>
     </div></div>
+    </div>
+    <div class="sub" id="s-trips"><div id="tripsBox"></div></div>
   </section>
 
   <section class="tab" id="t-chat">
@@ -400,5 +435,6 @@ a.calopt{color:inherit;text-decoration:none}
 <script src="supabase.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
+<script src="trips.js"></script>
 </body>
 </html>

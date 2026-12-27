@@ -17,7 +17,7 @@ const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey, {accessTok
 const q = async p => { const {data, error} = await p; if (error) throw error; return data; };
 function toast(t){ const el = $('#toast'); if (!el) return; el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2800); }
 async function w(fn, ok){ try { await fn(); if (ok) toast(ok); return true; } catch (e) { console.warn(e); toast('Couldn’t save — ' + ((e && e.message) || 'try again')); return false; } }
-const S = {trips:[], stops:[], titems:[], psub:store.get('hjem.psub', 'cal'), tripId:store.get('hjem.trip', null), tsheet:null, tsug:null, budgets:[], bdraft:null, bbusy:false};
+const S = {trips:[], stops:[], titems:[], psub:store.get('hjem.psub', 'cal'), tripId:store.get('hjem.trip', null), tsheet:null, tsug:null, budgets:[], bdraft:null, bbusy:false, plan:null, planRes:null};
 let started = false;
 function sheet(h, mount){ const ov = $('#ov'), sh = $('#ov .sheet'), wasOn = ov.classList.contains('on'), keep = wasOn ? sh.scrollTop : 0;
   $('#sheetBody').innerHTML = '<span data-tripsheet hidden></span>' + h; ov.classList.add('on'); sh.scrollTop = keep; mount && mount($('#sheetBody'));
@@ -56,6 +56,8 @@ function legFlags(x, trip){ const s = x.s, f = [];
   if ((s.leg_changes || 0) >= 2) f.push(['warn', s.leg_changes + ' changes with kids and bags']);
   if (s.leg_reservation && !s.leg_booked) f.push(['warn', 'Seat reservation needed']);
   if (s.leg_pass_day && s.leg_cover === 'no') f.push(['bad', 'Pass not valid on this ride']);
+  if (tripPrefs(trip).trainOnly && x.prev && (['bus', 'flight', 'car', 'ferry'].includes(s.leg_mode) || s.leg_cover === 'no')) f.push(['bad', 'Breaks your train-only plan']);
+  else if (tripPrefs(trip).trainOnly && x.prev && s.leg_cover === 'partly') f.push(['warn', 'Part of this ride isn’t on Interrail']);
   if (x.prev && s.leg_from && s.leg_from !== x.prev.place && s.leg_mode) f.push(['warn', 'Route changed: check this ride']);
   return f; }
 const rangeTxt = (a, b) => !a ? 'Dates not set' : fmtD(a, {weekday:'short', day:'numeric', month:'short'}) + (b && b !== a ? ' – ' + fmtD(b, {weekday:'short', day:'numeric', month:'short'}) : '');
@@ -131,6 +133,82 @@ function compareSheet(){ const trip = tripOf(), bs = budgetsOf(trip.id); if (bs.
     <tfoot><tr><th scope="row">Total</th>${bs.map(b => `<td><b>${esc(money(b.total))}</b>${Number(b.total) === low ? '<br><span class="tag cov cov-yes">Lowest</span>' : `<br><span class="small">+${esc(money(Number(b.total) - low))}</span>`}</td>`).join('')}</tr></tfoot></table></div>
     <p class="mute small">Totals leave out the Interrail pass you’ve already bought.</p>`); }
 
+/* ---------- travel agent: route ideas ---------- */
+const REGIONS = ['Atlantic France', 'Basque coast & northern Spain', 'Mediterranean Spain', 'French Riviera & Provence', 'Italian Riviera & Tuscany', 'Alps & lakes', 'Netherlands & Belgium', 'Southern Germany & Austria', 'Denmark & Sweden'];
+const INTERESTS = ['Art', 'Beaches', 'Good food', 'Kid attractions', 'Parks & playgrounds', 'Old towns', 'Nature', 'Museums'];
+const PACE = {relaxed:'Slow: 4+ nights each', balanced:'Balanced: about 3 nights', more:'More stops: 2–3 nights'};
+const PASSES = {global:'Interrail Global', one:'One Country', none:'No pass'};
+function planDefaults(){ const t = tripOf(), p = (t && t.prefs) || {};
+  return Object.assign({where:'city', start:'', regions:[], arrive:'fly', pass:p.pass || 'global', passCountry:p.passCountry || '', passDays:t ? t.pass_days || 4 : 4, trainOnly:p.trainOnly !== false,
+    month:t && t.start_date ? fmtD(t.start_date, {month:'long', year:'numeric'}) : 'May ' + (new Date().getFullYear() + 1), first:t && t.start_date || '', length:14, pace:'balanced', maxRide:t ? t.max_ride_min : 270,
+    interests:['Art', 'Beaches', 'Good food', 'Kid attractions']}, store.get('hjem.plan', {})); }
+const tripPrefs = t => (t && t.prefs) || {};
+function chipGroup(name, opts, sel, multi){ return `<div class="chips" role="${multi ? 'group' : 'radiogroup'}" aria-label="${esc(name)}">${opts.map(([k, l]) => { const on = multi ? sel.includes(k) : sel === k;
+  return `<button type="button" class="chip ${on ? 'on' : ''}" data-pk="${esc(name)}" data-pv="${esc(k)}" ${multi ? `aria-pressed="${on}"` : `role="radio" aria-checked="${on}"`}>${esc(l)}</button>`; }).join('')}</div>`; }
+function plannerSheet(){ const P = S.plan || (S.plan = planDefaults()); S.tsheet = {type:'plan', id:'plan'};
+  const res = S.planRes;
+  const results = !res ? '' : res.busy ? `<div class="empty glass" style="margin-top:14px"><span class="spin"></span> Planning routes… this checks real timetables and can take a minute or two.</div>`
+    : res.error ? `<div class="empty glass" style="margin-top:14px">${esc(res.error)}</div>`
+    : `<h2 class="sh" id="planRes">Route ideas</h2><div class="list">${res.routes.map((r, i) => { const rides = r.legs.length;
+      return `<div class="card glass route"><h3 style="margin:0 0 4px">${esc(r.title)}</h3><p class="route-line">${r.stops.map(s => esc(s.place)).join(' <span aria-hidden="true">→</span> ')}</p>
+      <div class="tags"><span class="tag cov cov-yes">Train only, all on Interrail</span><span class="tag">${rides} ${rides === 1 ? 'ride' : 'rides'}${P.pass !== 'none' ? ' of ' + P.passDays + ' travel days' : ''}</span>${r.longest_min ? `<span class="tag ${r.longest_min > P.maxRide ? 'flag bad' : ''}">Longest ride ${esc(durTxt(r.longest_min))}</span>` : ''}${r.est_cost_eur ? `<span class="tag">About ${esc(money(r.est_cost_eur))}</span>` : ''}</div>
+      <p class="small" style="margin:6px 0 0">${esc(r.summary)}</p>${r.kids ? `<p class="small" style="margin:4px 0 0"><b>For the kids:</b> ${esc(r.kids)}</p>` : ''}
+      ${r.caveats ? `<p class="small note-warn">${esc(r.caveats)}</p>` : ''}
+      <details><summary class="small lk">Stops and rides</summary><ol class="small rl">${r.stops.map((s, k) => `<li><b>${esc(s.place)}</b>, ${s.nights} ${s.nights === 1 ? 'night' : 'nights'}${s.highlight ? ': ' + esc(s.highlight) : ''}${r.legs[k] ? `<br><span class="mute">${esc(durTxt(r.legs[k].minutes))} · ${r.legs[k].changes ? r.legs[k].changes + ' change' + (r.legs[k].changes > 1 ? 's' : '') : 'direct'} · ${esc(r.legs[k].trains || '')}${r.legs[k].reservation ? ' · seat reservation needed' : ''}</span>` : ''}</li>`).join('')}</ol>
+      ${r.arrive_by ? `<p class="mute small">${esc(r.arrive_by)}${r.leave_by ? ' · ' + esc(r.leave_by) : ''}</p>` : ''}</details>
+      <div class="acts"><button class="btn sm" data-puse="${i}">Use this route</button></div></div>`; }).join('') || '<p class="mute">No routes came back. Try different regions or a longer ride limit.</p>'}</div>
+      <p class="mute small">Route ideas are researched on the web. Check times and seat reservations before you book.</p>`;
+  sheet(`<h3>Plan a trip for me</h3><p class="mute" style="margin:-8px 0 12px">A few quick choices, then route ideas where every ride is a train your pass covers.</p>
+  <form class="form planner" id="fPlan" autocomplete="off">
+  <fieldset><legend>Where</legend>${chipGroup('where', [['city', 'From a starting city'], ['region', 'Pick regions']], P.where)}
+    ${P.where === 'city' ? `<label><span class="sr">Starting city</span><input name="start" maxlength="60" value="${esc(P.start)}" placeholder="e.g. Biarritz, Bordeaux, Nice"></label>`
+      : chipGroup('regions', REGIONS.map(r => [r, r]), P.regions, true)}
+    ${chipGroup('arrive', [['fly', 'Fly in and out'], ['train', 'Train from Oslo']], P.arrive)}</fieldset>
+  <fieldset><legend>Your pass</legend>${chipGroup('pass', Object.entries(PASSES), P.pass)}
+    ${P.pass === 'one' ? `<label>Which country<input name="passCountry" maxlength="30" value="${esc(P.passCountry)}" placeholder="e.g. Spain"></label>` : ''}
+    ${P.pass !== 'none' ? `<div class="row2"><span>Travel days</span><div class="stepper"><button type="button" class="btn ghost sm" data-pstep="passDays|-1" aria-label="Fewer travel days">−</button><b aria-live="polite">${P.passDays}</b><button type="button" class="btn ghost sm" data-pstep="passDays|1" aria-label="More travel days">+</button></div></div>` : ''}
+    <label class="row switch"><input type="checkbox" name="trainOnly" ${P.trainOnly ? 'checked' : ''}> Train only: no buses or lines the pass doesn’t cover</label></fieldset>
+  <fieldset><legend>The trip</legend><div class="two"><label>When<input name="month" maxlength="30" value="${esc(P.month)}"></label><label>First day (optional)<input type="date" name="first" value="${esc(P.first)}"></label></div>
+    <div class="row2"><span>Length</span><div class="stepper"><button type="button" class="btn ghost sm" data-pstep="length|-1" aria-label="One day shorter">−</button><b aria-live="polite">${P.length} days</b><button type="button" class="btn ghost sm" data-pstep="length|1" aria-label="One day longer">+</button></div></div>
+    ${chipGroup('pace', Object.entries(PACE), P.pace)}
+    <label>Longest ride for the kids<select name="maxRide">${[150, 180, 210, 240, 270, 300, 360].map(m => `<option value="${m}" ${m === Number(P.maxRide) ? 'selected' : ''}>${durTxt(m)}</option>`).join('')}</select></label></fieldset>
+  <fieldset><legend>What you enjoy</legend>${chipGroup('interests', INTERESTS.map(x => [x, x]), P.interests, true)}</fieldset>
+  <button class="btn" ${res && res.busy ? 'disabled' : ''}>${res && res.routes ? 'Suggest new routes' : 'Suggest routes'}</button></form>${results}`, b => {
+  const f = $('#fPlan', b), keep = () => { P.start = f.start ? f.start.value.trim() : P.start; P.passCountry = f.passCountry ? f.passCountry.value.trim() : P.passCountry; P.trainOnly = f.trainOnly.checked; P.month = f.month.value.trim(); P.first = f.first.value; P.maxRide = Number(f.maxRide.value); store.set('hjem.plan', P); };
+  b.querySelectorAll('[data-pk]').forEach(c => c.onclick = () => { keep(); const k = c.dataset.pk, v = c.dataset.pv;
+    if (k === 'regions' || k === 'interests') { const a = P[k]; const i = a.indexOf(v); i >= 0 ? a.splice(i, 1) : a.push(v); } else P[k] = v; store.set('hjem.plan', P); plannerSheet(); });
+  b.querySelectorAll('[data-pstep]').forEach(c => c.onclick = () => { keep(); const [k, d] = c.dataset.pstep.split('|'); P[k] = Math.max(k === 'length' ? 3 : 1, Math.min(k === 'length' ? 60 : 30, P[k] + Number(d))); store.set('hjem.plan', P); plannerSheet(); });
+  f.onchange = keep;
+  f.onsubmit = e => { e.preventDefault(); keep(); suggestRoutes(); }; }); }
+async function suggestRoutes(){ const P = S.plan, t = tripOf();
+  if (P.where === 'city' && !P.start) { toast('Add a starting city, or pick regions'); return; }
+  if (P.where === 'region' && !P.regions.length) { toast('Pick at least one region'); return; }
+  S.planRes = {busy:true}; plannerSheet(); setTimeout(() => { const r = $('#sheetBody .empty'); r && r.scrollIntoView({block:'center', behavior:'smooth'}); }, 60);
+  const p = {start:P.where === 'city' ? P.start : '', regions:P.where === 'region' ? P.regions : [], arrive:P.arrive, home:'Oslo', pass:P.pass, passCountry:P.passCountry, passDays:P.passDays,
+    maxRide:P.maxRide, length:P.length, month:P.first ? fmtD(P.first, {day:'numeric', month:'long', year:'numeric'}) : P.month, pace:P.pace, interests:P.interests};
+  try { const {data, error} = await sb.functions.invoke('trip', {body:{action:'plan', kids:(t && t.kids) || 'a 1-year-old and a 4-year-old', p}}); if (error) throw error;
+    S.planRes = {routes:data.routes || []}; }
+  catch (e) { console.warn(e); S.planRes = {error:'Couldn’t plan routes right now. Check the connection and try again in a minute.'}; }
+  if (S.tsheet && S.tsheet.type === 'plan' && mySheetOpen()) { plannerSheet(); setTimeout(() => { const r = $('#planRes'); r && r.scrollIntoView({block:'start', behavior:'smooth'}); }, 60); } }
+async function geo(name, country){ try { const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&name=' + encodeURIComponent(name)); const j = await r.json(); const res = j.results || [];
+  const g = res.find(x => country && x.country && x.country.toLowerCase() === country.toLowerCase()) || res[0]; return g ? {lat:g.latitude, lon:g.longitude, country:g.country} : null; } catch (e) { return null; } }
+async function useRoute(i){ const r = S.planRes && S.planRes.routes && S.planRes.routes[i], P = S.plan, cur0 = tripOf(); if (!r) return;
+  const btn = $(`[data-puse="${i}"]`); if (btn) { btn.disabled = true; btn.textContent = 'Creating trip…'; }
+  const prefs = {trainOnly:P.trainOnly, pass:P.pass, passCountry:P.passCountry, pace:P.pace, interests:P.interests, regions:P.where === 'region' ? P.regions : [], start:P.where === 'city' ? P.start : ''};
+  let tid = null; const geos = await Promise.all(r.stops.map(s => geo(s.place, s.country)));
+  const ok = await w(async () => {
+    tid = (await q(sb.from('trips').insert({title:r.title.slice(0, 80), start_date:P.first || null, pass_days:P.pass === 'none' ? 0 : P.passDays, max_ride_min:Number(P.maxRide) || 270,
+      kids:(cur0 && cur0.kids) || 'a 1-year-old and a 4-year-old', notes:[r.summary, r.arrive_by, r.leave_by, r.caveats].filter(Boolean).join(' · ').slice(0, 1000), prefs}).select('id').single())).id;
+    const rows = r.stops.map((s, k) => { const g = geos[k] || {}, leg = k > 0 ? (r.legs.find(l => l.to && l.to.toLowerCase().startsWith(s.place.toLowerCase().slice(0, 5))) || r.legs[k - 1]) : null;
+      const base = {trip_id:tid, position:k, place:s.place.slice(0, 80), country:(g.country || s.country || '').slice(0, 60) || null, lat:g.lat ?? null, lon:g.lon ?? null, nights:s.nights, notes:s.highlight || null};
+      if (k === 0) return {...base, leg_from:P.arrive === 'train' ? 'Oslo' : 'Oslo', leg_mode:P.arrive === 'train' ? 'train' : 'flight', leg_notes:(r.arrive_by || '').slice(0, 500) || null};
+      return {...base, leg_from:r.stops[k - 1].place.slice(0, 80), leg_mode:'train', leg_minutes:leg && Number.isFinite(leg.minutes) ? Math.round(leg.minutes) : null, leg_changes:leg && Number.isFinite(leg.changes) ? leg.changes : null,
+        leg_operator:leg && leg.trains ? leg.trains.slice(0, 120) : null, leg_reservation:!!(leg && leg.reservation), leg_cost:leg && Number.isFinite(leg.reservation_eur) ? Math.round(leg.reservation_eur) : null,
+        leg_cover:P.pass === 'none' ? null : 'yes', leg_cover_note:P.pass === 'none' ? null : 'Planned as an Interrail-covered train. Check when you book.', leg_pass_day:P.pass !== 'none', leg_notes:leg && leg.notes ? leg.notes.slice(0, 500) : null, leg_source:'plan'}; });
+    await q(sb.from('trip_stops').insert(rows)); }, 'Trip created');
+  if (ok) { S.tripId = tid; store.set('hjem.trip', tid); closeSheet(); await Promise.all([load('trips'), load('trip_stops')]); window.scrollTo({top:0, behavior:'smooth'}); }
+  else if (btn) { btn.disabled = false; btn.textContent = 'Use this route'; } }
+
 function tripsView(){
   const segOn = S.psub === 'trips';
   document.querySelectorAll('.plan-seg [data-psub]').forEach(b => { const on = b.dataset.psub === S.psub; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
@@ -141,17 +219,19 @@ function tripsView(){
     nt.innerHTML = `<h2>Next trip <button class="lk" data-psub="trips">Plan</button></h2><button class="item glass" data-psub="trips" data-tripsel="${esc(up.id)}">${micon('train')}<span class="grow"><span class="ttl">${esc(up.title)}</span><br><span class="mute small">${esc(n > 0 ? n + (n === 1 ? ' day to go' : ' days to go') : 'Happening now')} · ${esc(st.map(s => s.place).join(' → ') || 'No stops yet')}</span></span></button>`; } }
   const box = $('#tripsBox'); if (!box) return;
   const trip = tripOf();
-  if (!trip) { box.innerHTML = `<div class="empty glass"><p style="margin:0 0 12px">Plan a family trip together: stops, train times, where to stay and what to do.</p><button class="btn" data-tp="newTrip">Start a trip</button></div>`; return; }
+  if (!trip) { box.innerHTML = `<div class="empty glass"><p style="margin:0 0 12px">Plan a family trip together: stops, train times, where to stay and what to do.</p><div class="acts" style="justify-content:center"><button class="btn" data-tp="planner">Plan it for me</button><button class="btn ghost" data-tp="newTrip">Start from scratch</button></div></div>`; return; }
   if (S.tripId !== trip.id) { S.tripId = trip.id; store.set('hjem.trip', trip.id); }
   const sd = stopDates(trip), used = passUsed(trip), pct = trip.pass_days ? Math.min(100, Math.round(used / trip.pass_days * 100)) : 0, over = used > trip.pass_days;
   const chips = S.trips.length > 1 ? `<div class="chips" style="margin-bottom:12px">${S.trips.map(t => `<button class="chip ${t.id === trip.id ? 'on' : ''}" data-tripsel="${esc(t.id)}">${esc(t.title)}</button>`).join('')}<button class="chip" data-tp="newTrip">+ New</button></div>` : '';
+  const pr = tripPrefs(trip);
   let h = chips + `<div class="card glass trip-hd"><div class="row2" style="align-items:flex-start"><div class="grow"><h2 style="margin:0 0 4px">${esc(trip.title)}</h2>
     <div class="mute small">${esc(rangeTxt(trip.start_date, tripEnd(trip)))}${trip.start_date && daysTo(trip.start_date) > 0 ? ' · ' + daysTo(trip.start_date) + ' days to go' : ''}</div></div>
     <button class="btn ghost sm" data-tp="editTrip">Edit</button></div>
     ${trip.pass_days ? `<div class="pass"><div class="row2"><span class="small"><b>Interrail travel days</b></span><span class="small ${over ? 'bad' : ''}" style="margin-left:auto"><b>${used} of ${trip.pass_days} used</b></span></div>
     <div class="meter" role="img" aria-label="${used} of ${trip.pass_days} travel days used"><i style="width:${pct}%" class="${over ? 'over' : ''}"></i></div>
     ${over ? '<p class="small bad" style="margin:6px 0 0">More travel days planned than your pass has. Pay for a short hop instead, or drop one.</p>' : ''}</div>` : ''}
-    <p class="mute small" style="margin:10px 0 0">Longest ride you want: ${esc(durTxt(trip.max_ride_min))}${trip.kids ? ' · Travelling with ' + esc(trip.kids) : ''}</p></div>`;
+    <p class="mute small" style="margin:10px 0 0">${pr.trainOnly ? '<b>Train only</b> · ' : ''}${pr.pass ? esc(PASSES[pr.pass] || '') + (pr.pass === 'one' && pr.passCountry ? ' (' + esc(pr.passCountry) + ')' : '') + ' · ' : ''}Longest ride ${esc(durTxt(trip.max_ride_min))}${trip.kids ? ' · Travelling with ' + esc(trip.kids) : ''}</p>
+    <div class="acts" style="margin-bottom:0"><button class="btn ghost sm" data-tp="planner">Get route ideas</button>${S.trips.length < 2 ? '<button class="btn ghost sm" data-tp="newTrip">New trip</button>' : ''}</div></div>`;
   h += costsCard(trip);
   h += '<ol class="tl">' + sd.map(x => { const s = x.s, it = itemsAt(s.id), hot = it.filter(i => i.kind === 'hotel'), booked = hot.find(i => i.status === 'booked'), todo = it.filter(i => i.kind !== 'hotel');
     const from = x.prev ? x.prev.place : (s.leg_from || 'Home'), flags = legFlags(x, trip);
@@ -171,9 +251,12 @@ function tripForm(id){ const t = id ? S.trips.find(x => x.id === id) : null; con
   <div class="two"><label>First day<input type="date" name="start" value="${esc(t && t.start_date || '')}"></label><label>Pass travel days<input type="number" name="pass" min="0" max="60" value="${esc(t ? t.pass_days : 4)}"></label></div>
   <label>Longest ride for the kids<select name="max">${[150, 180, 210, 240, 270, 300, 360].map(m => `<option value="${m}" ${m === mr ? 'selected' : ''}>${durTxt(m)}</option>`).join('')}</select></label>
   <label>Travelling with<input name="kids" maxlength="80" placeholder="e.g. a 1-year-old and a 4-year-old" value="${esc(t && t.kids || 'a 1-year-old and a 4-year-old')}"></label>
+  <label>Pass<select name="ptype">${Object.entries(PASSES).map(([k, l]) => `<option value="${k}" ${(tripPrefs(t).pass || 'global') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+  <label class="row switch"><input type="checkbox" name="tonly" ${!t || tripPrefs(t).trainOnly !== false ? 'checked' : ''}> Train only: flag buses and lines the pass doesn’t cover</label>
   <button class="btn">${t ? 'Save' : 'Create trip'}</button>${t ? '<button type="button" class="btn ghost" data-tp="delTrip">Delete trip</button>' : ''}</form>`, b => {
   $('#fTrip', b).onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target);
-    const d = {title:String(f.get('title')).trim(), start_date:f.get('start') || null, pass_days:Number(f.get('pass')) || 0, max_ride_min:Number(f.get('max')) || 270, kids:String(f.get('kids') || '').trim() || null};
+    const d = {title:String(f.get('title')).trim(), start_date:f.get('start') || null, pass_days:Number(f.get('pass')) || 0, max_ride_min:Number(f.get('max')) || 270, kids:String(f.get('kids') || '').trim() || null,
+      prefs:{...tripPrefs(t), pass:f.get('ptype') || 'global', trainOnly:!!f.get('tonly')}};
     if (t) { if (await w(() => q(sb.from('trips').update(d).eq('id', t.id)), 'Trip saved')) { closeSheet(); load('trips'); } }
     else { let nid = null; if (await w(async () => { nid = (await q(sb.from('trips').insert(d).select('id').single())).id; }, 'Trip created')) { S.tripId = nid; closeSheet(); await load('trips'); stopForm(); } } }; }); }
 
@@ -282,7 +365,7 @@ async function tripFind(kind){ const trip = tripOf(), id = S.tsheet && S.tsheet.
     try { const {data, error} = await sb.functions.invoke('trip', {body:{action:'coverage', from:x.prev ? x.prev.place : (x.s.leg_from || 'Oslo'), to:x.s.place, mode:MODES[x.s.leg_mode] || '', operator:x.s.leg_operator || '', kids:trip.kids || ''}}); if (error) throw error;
       S.tsug = {id, kind, busy:false, ...data}; } catch (e) { console.warn(e); S.tsug = {id, kind, busy:false, error:'Couldn’t check right now. Try again in a minute.'}; }
     if (S.tsheet && S.tsheet.id === id && mySheetOpen()) legSheet(id); return; }
-  const body = kind === 'trains' ? {action:'trains', from:x.prev.place, to:x.s.place, date:x.arrive || addDays(tkey(), 30), fromLL:ll(x.prev), toLL:ll(x.s)}
+  const body = kind === 'trains' ? {action:'trains', from:x.prev.place, to:x.s.place, date:x.arrive || addDays(tkey(), 30), fromLL:ll(x.prev), toLL:ll(x.s), trainOnly:!!tripPrefs(trip).trainOnly}
     : {action:kind, place:x.s.place + (x.s.country ? ', ' + x.s.country : ''), when, nights:x.s.nights, kids:trip.kids || ''};
   try { const {data, error} = await sb.functions.invoke('trip', {body}); if (error) throw error;
     const list = kind === 'trains' ? data.options || [] : kind === 'hotels' ? data.hotels || [] : data.items || [];
@@ -307,6 +390,7 @@ document.addEventListener('click', async e => { const t = e.target.closest('butt
   if (D.tnights) { const s = S.stops.find(x => x.id === S.tsheet.id); if (!s) return; const n = Math.max(0, Math.min(60, s.nights + Number(D.tnights))); s.nights = n; stopSheet(s.id); schedule();
     await w(() => q(sb.from('trip_stops').update({nights:n}).eq('id', s.id))); return; }
   if (D.tfind) return tripFind(D.tfind);
+  if (D.puse !== undefined) return useRoute(+D.puse);
   if (D.tcur) { store.set('hjem.cur', D.tcur); schedule(); return; }
   if (D.tbud) { const b = S.budgets.find(x => x.id === D.tbud); if (b) { S.bdraft = {id:b.id, name:b.name, items:JSON.parse(JSON.stringify(b.items || []))}; budgetSheet(); } return; }
   if (D.bdel !== undefined) { S.bdraft.items.splice(+D.bdel, 1); budgetSheet(); return; }
@@ -339,6 +423,7 @@ document.addEventListener('click', async e => { const t = e.target.closest('butt
     case 'saveAsNew': { const n = $('#fBud input[name=n]'); if (n) S.bdraft.name = n.value.trim(); saveBudget(true); break; }
     case 'delBudget': { const d = S.bdraft; if (d && d.id && confirm('Delete the estimate “' + d.name + '”?') && await w(() => q(sb.from('trip_budgets').delete().eq('id', d.id)), 'Estimate deleted')) { closeSheet(); load('trip_budgets'); } break; }
     case 'compare': compareSheet(); break;
+    case 'planner': S.plan = S.plan || planDefaults(); plannerSheet(); break;
     case 'delStop': { const s = S.stops.find(x => x.id === S.tsheet.id); if (s && confirm('Remove ' + s.place + ' and everything saved for it?') && await w(() => q(sb.from('trip_stops').delete().eq('id', s.id)), 'Stop removed')) { closeSheet(); load('trip_stops'); load('trip_items'); } break; }
     case 'delTrip': { const tr = tripOf(); if (tr && confirm('Delete “' + tr.title + '” for everyone?') && await w(() => q(sb.from('trips').delete().eq('id', tr.id)), 'Trip deleted')) { S.tripId = null; closeSheet(); load('trips'); load('trip_stops'); load('trip_items'); } break; } } });
 

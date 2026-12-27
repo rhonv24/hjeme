@@ -236,6 +236,26 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700
 .stepper{display:flex;align-items:center;gap:12px;margin-left:auto}.stepper .btn{width:44px;padding:0}
 .sug{margin-top:10px;display:grid;gap:8px}
 #geoList .item{min-height:44px}
+.tag.cov{border-style:dashed;white-space:normal;max-width:100%}
+.tag.cov.cov-yes{border:1.5px solid var(--teal);border-style:solid}
+.tag.cov.cov-part{border:1.5px solid var(--sun);border-style:solid;background:light-dark(#fff4d6,#3a2f10);color:var(--ink)}
+.tag.cov.cov-no{border:1.5px solid var(--coral);border-style:solid;background:light-dark(#fde7e1,#3d1f18);color:var(--ink)}
+fieldset.covf{border:1px solid var(--line);border-radius:16px;padding:10px 12px 12px;margin:0;display:grid;gap:10px}
+fieldset.covf legend{font-weight:700;font-size:14px;padding:0 6px}
+.cur-seg{grid-template-columns:repeat(2,minmax(0,1fr));width:132px;padding:3px}.cur-seg button{min-height:36px;font-size:14px}
+.total{text-align:center;margin-bottom:12px}.total .big{font-size:clamp(30px,8vw,40px);font-weight:800;letter-spacing:-.03em;line-height:1.1;margin:4px 0}
+.bars{display:grid;gap:8px;margin:4px 0 8px}.bar{display:grid;grid-template-columns:1fr auto;gap:2px 8px}
+.bar i{grid-column:1/-1;display:block;height:8px;border-radius:99px;background:var(--teal);min-width:4px}
+.num-r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+h3.cat{font-size:15px;margin:16px 0 6px}
+.bline{display:grid;grid-template-columns:minmax(0,1fr) 116px 36px;gap:6px;align-items:center;margin-bottom:6px}
+.bline .field{min-height:44px}.bline .amt .field{text-align:right;font-variant-numeric:tabular-nums}
+.bline .basis{grid-column:1/-1;margin:-2px 0 4px 4px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+table.cmp{border-collapse:collapse;min-width:100%;font-size:15px}
+table.cmp th,table.cmp td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:top}
+table.cmp th[scope=row],table.cmp thead th:first-child{text-align:left;white-space:normal;min-width:120px}
+table.cmp tfoot th,table.cmp tfoot td{border-bottom:0;font-size:16px}
 #s-trips a,.sheet a.lk{color:var(--teal);text-decoration:underline;text-underline-offset:2px}
 #s-trips .acts,.sheet .acts{flex-wrap:wrap}#s-trips .acts .btn,.sheet .acts .btn{white-space:nowrap}
 .sug .mute.small,.ti .mute.small{display:block;margin-top:2px}

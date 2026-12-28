@@ -17,7 +17,7 @@ const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey, {accessTok
 const q = async p => { const {data, error} = await p; if (error) throw error; return data; };
 function toast(t){ const el = $('#toast'); if (!el) return; el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2800); }
 async function w(fn, ok){ try { await fn(); if (ok) toast(ok); return true; } catch (e) { console.warn(e); toast('Couldn’t save — ' + ((e && e.message) || 'try again')); return false; } }
-const S = {trips:[], stops:[], titems:[], psub:store.get('hjem.psub', 'cal'), tripId:store.get('hjem.trip', null), tsheet:null, tsug:null, budgets:[], bdraft:null, bbusy:false, plan:null, planRes:null};
+const S = {trips:[], stops:[], titems:[], psub:store.get('hjem.psub', 'cal'), tripId:store.get('hjem.trip', null), tsheet:null, tsug:null, budgets:[], bdraft:null, bbusy:false, plan:null, planRes:null, ideas:[], people:[]};
 let started = false;
 function sheet(h, mount){ const ov = $('#ov'), sh = $('#ov .sheet'), wasOn = ov.classList.contains('on'), keep = wasOn ? sh.scrollTop : 0;
   $('#sheetBody').innerHTML = '<span data-tripsheet hidden></span>' + h; ov.classList.add('on'); sh.scrollTop = keep; mount && mount($('#sheetBody'));
@@ -28,7 +28,9 @@ const T = {
   trips: async () => { S.trips = await q(sb.from('trips').select('*').order('start_date', {ascending:true, nullsFirst:false}).limit(50)); },
   trip_stops: async () => { S.stops = await q(sb.from('trip_stops').select('*').order('position').limit(500)); },
   trip_items: async () => { S.titems = await q(sb.from('trip_items').select('*').order('created_at').limit(2000)); },
-  trip_budgets: async () => { S.budgets = await q(sb.from('trip_budgets').select('*').order('created_at').limit(200)); }
+  trip_budgets: async () => { S.budgets = await q(sb.from('trip_budgets').select('*').order('created_at').limit(200)); },
+  trip_ideas: async () => { S.ideas = await q(sb.from('trip_ideas').select('*').order('created_at', {ascending:false}).limit(60)); },
+  profiles: async () => { S.people = await q(sb.from('profiles').select('id,name').limit(50)); }
 };
 let rq = 0;
 function schedule(){ if (rq) return; rq = requestAnimationFrame(() => { rq = 0; if (started) tripsView(); }); }
@@ -145,18 +147,52 @@ function planDefaults(){ const t = tripOf(), p = (t && t.prefs) || {};
 const tripPrefs = t => (t && t.prefs) || {};
 function chipGroup(name, opts, sel, multi){ return `<div class="chips" role="${multi ? 'group' : 'radiogroup'}" aria-label="${esc(name)}">${opts.map(([k, l]) => { const on = multi ? sel.includes(k) : sel === k;
   return `<button type="button" class="chip ${on ? 'on' : ''}" data-pk="${esc(name)}" data-pv="${esc(k)}" ${multi ? `aria-pressed="${on}"` : `role="radio" aria-checked="${on}"`}>${esc(l)}</button>`; }).join('')}</div>`; }
-function plannerSheet(){ const P = S.plan || (S.plan = planDefaults()); S.tsheet = {type:'plan', id:'plan'};
-  const res = S.planRes;
-  const results = !res ? '' : res.busy ? `<div class="empty glass" style="margin-top:14px"><span class="spin"></span> Planning routes… this checks real timetables and can take a minute or two.</div>`
-    : res.error ? `<div class="empty glass" style="margin-top:14px">${esc(res.error)}</div>`
-    : `<h2 class="sh" id="planRes">Route ideas</h2><div class="list">${res.routes.map((r, i) => { const rides = r.legs.length;
-      return `<div class="card glass route"><h3 style="margin:0 0 4px">${esc(r.title)}</h3><p class="route-line">${r.stops.map(s => esc(s.place)).join(' <span aria-hidden="true">→</span> ')}</p>
+/* ---------- saved route ideas (shared with the family, nothing committed) ---------- */
+const myId = () => ((session() || {}).user || {}).id || null;
+const pname = id => id === myId() ? 'You' : ((S.people.find(p => p.id === id) || {}).name || 'Family');
+const routeKey = r => r.stops.map(x => x.place.toLowerCase()).join('>');
+const ideaFor = r => S.ideas.find(x => x.route && x.route.stops && routeKey(x.route) === routeKey(r));
+const planSettings = P => ({where:P.where, start:P.start, regions:P.regions, arrive:P.arrive, pass:P.pass, passCountry:P.passCountry, passDays:P.passDays, trainOnly:P.trainOnly, month:P.month, first:P.first, length:P.length, pace:P.pace, maxRide:P.maxRide, interests:P.interests});
+const HEART = on => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style="vertical-align:-3px"><path d="M12 20s-7-4.4-9.2-8.6C1.2 8.3 3 5 6.3 5c2 0 3.2 1.1 3.9 2.2h3.6C14.5 6.1 15.7 5 17.7 5 21 5 22.8 8.3 21.2 11.4 19 15.6 12 20 12 20z" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+function saveBtn(i){ const r = S.planRes.routes[i], idea = ideaFor(r);
+  return `<button class="btn ghost sm" data-psave="${i}" aria-pressed="${!!idea}">${HEART(!!idea)} ${idea ? 'Saved' : 'Save idea'}</button>`; }
+async function saveIdea(i){ const r = S.planRes && S.planRes.routes[i]; if (!r) return; const have = ideaFor(r);
+  if (have) { const ok = await w(() => q(sb.from('trip_ideas').delete().eq('id', have.id)), 'Removed from saved ideas'); if (ok) { S.ideas = S.ideas.filter(x => x.id !== have.id); plannerSheet(); } return; }
+  const ok = await w(async () => { const row = await q(sb.from('trip_ideas').insert({title:r.title.slice(0, 120), route:r, settings:planSettings(S.plan), liked_by:[myId()].filter(Boolean)}).select('*').single()); S.ideas.unshift(row); }, 'Saved. The family can see it under Trips');
+  if (ok) plannerSheet(); }
+async function likeIdea(id){ const x = S.ideas.find(i => i.id === id), me = myId(); if (!x || !me) return;
+  const liked = (x.liked_by || []).includes(me), next = liked ? x.liked_by.filter(u => u !== me) : [...(x.liked_by || []), me];
+  const prev = x.liked_by; x.liked_by = next; schedule(); if (S.tsheet && S.tsheet.type === 'idea' && S.tsheet.id === id) ideaSheet(id);
+  const ok = await w(() => q(sb.from('trip_ideas').update({liked_by:next}).eq('id', id))); if (!ok) { x.liked_by = prev; schedule(); } }
+function likesTxt(x){ const l = x.liked_by || []; if (!l.length) return 'No hearts yet';
+  const names = l.map(pname).sort((a, b) => (b === 'You') - (a === 'You')); return names.length === 1 ? names[0] + (names[0] === 'You' ? ' like this' : ' likes this') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] + ' like this'; }
+function ideasCard(){ if (!S.ideas.length) return '';
+  return `<div class="card glass ideas"><h2 class="sh" style="margin:0 0 4px">Saved route ideas</h2><p class="mute small" style="margin:0 0 8px">Heart the ones you like. Nothing is planned until someone taps Use this route.</p>
+  <ul class="list ideal">${S.ideas.map(x => { const me = (x.liked_by || []).includes(myId());
+    return `<li class="idea-row"><button class="grow ibtn" data-idea="${esc(x.id)}"><span class="ttl">${esc(x.title)}</span><br><span class="small">${(x.route.stops || []).map(s => esc(s.place)).join(' → ')}</span><br><span class="mute small">Saved by ${esc(pname(x.created_by))} · ${esc(likesTxt(x))}</span></button>
+    <button class="heart ${me ? 'on' : ''}" data-ilike="${esc(x.id)}" aria-pressed="${me}" aria-label="${me ? 'Remove your heart from' : 'Heart'} ${esc(x.title)}">${HEART(me)}<span class="hc">${(x.liked_by || []).length || ''}</span></button></li>`; }).join('')}</ul></div>`; }
+function ideaSheet(id){ const x = S.ideas.find(i => i.id === id); if (!x) { closeSheet(); return; } S.tsheet = {type:'idea', id};
+  const P = Object.assign(planDefaults(), x.settings || {}), me = (x.liked_by || []).includes(myId());
+  sheet(`<p class="mute small" style="margin:0 0 8px">Saved by ${esc(pname(x.created_by))} · ${esc(fmtD(x.created_at.slice(0, 10), {day:'numeric', month:'short'}))}</p>
+  ${routeCard(x.route, P, `<button class="btn sm" data-iuse="${esc(x.id)}">Use this route</button><button class="btn ghost sm" data-ilike="${esc(x.id)}" aria-pressed="${me}">${HEART(me)} ${me ? 'Hearted' : 'Heart it'}</button>`)}
+  <p class="small" style="margin:10px 2px"><b>${esc(likesTxt(x))}</b></p>
+  <form class="form" id="fIdea"><label>Note for the family<textarea name="note" class="field" style="padding:10px 12px;min-height:76px;font:inherit" maxlength="500" rows="2" placeholder="e.g. Love the beaches, but is Toulouse worth it?">${esc(x.note || '')}</textarea></label>
+  <div class="acts"><button class="btn ghost sm">Save note</button><button type="button" class="btn ghost sm danger" data-idel="${esc(x.id)}">Remove idea</button></div></form>`, b => {
+    $('#fIdea', b).onsubmit = async e => { e.preventDefault(); const note = String(new FormData(e.target).get('note') || '').trim().slice(0, 500) || null;
+      if (await w(() => q(sb.from('trip_ideas').update({note}).eq('id', id)), 'Note saved')) { x.note = note; schedule(); } }; }); }
+function routeCard(r, P, acts, extra){ const rides = r.legs.length;
+  return `<div class="card glass route">${extra || ''}<h3 style="margin:0 0 4px">${esc(r.title)}</h3><p class="route-line">${r.stops.map(s => esc(s.place)).join(' <span aria-hidden="true">→</span> ')}</p>
       <div class="tags"><span class="tag cov cov-yes">Train only, all on Interrail</span><span class="tag">${rides} ${rides === 1 ? 'ride' : 'rides'}${P.pass !== 'none' ? ' of ' + P.passDays + ' travel days' : ''}</span>${r.longest_min ? `<span class="tag ${r.longest_min > P.maxRide ? 'flag bad' : ''}">Longest ride ${esc(durTxt(r.longest_min))}</span>` : ''}${r.est_cost_eur ? `<span class="tag">About ${esc(money(r.est_cost_eur))}</span>` : ''}</div>
       <p class="small" style="margin:6px 0 0">${esc(r.summary)}</p>${r.kids ? `<p class="small" style="margin:4px 0 0"><b>For the kids:</b> ${esc(r.kids)}</p>` : ''}
       ${r.caveats ? `<p class="small note-warn">${esc(r.caveats)}</p>` : ''}
       <details><summary class="small lk">Stops and rides</summary><ol class="small rl">${r.stops.map((s, k) => `<li><b>${esc(s.place)}</b>, ${s.nights} ${s.nights === 1 ? 'night' : 'nights'}${s.highlight ? ': ' + esc(s.highlight) : ''}${r.legs[k] ? `<br><span class="mute">${esc(durTxt(r.legs[k].minutes))} · ${r.legs[k].changes ? r.legs[k].changes + ' change' + (r.legs[k].changes > 1 ? 's' : '') : 'direct'} · ${esc(r.legs[k].trains || '')}${r.legs[k].reservation ? ' · seat reservation needed' : ''}</span>` : ''}</li>`).join('')}</ol>
       ${r.arrive_by ? `<p class="mute small">${esc(r.arrive_by)}${r.leave_by ? ' · ' + esc(r.leave_by) : ''}</p>` : ''}</details>
-      <div class="acts"><button class="btn sm" data-puse="${i}">Use this route</button></div></div>`; }).join('') || '<p class="mute">No routes came back. Try different regions or a longer ride limit.</p>'}</div>
+      <div class="acts">${acts}</div></div>`; }
+function plannerSheet(){ const P = S.plan || (S.plan = planDefaults()); S.tsheet = {type:'plan', id:'plan'};
+  const res = S.planRes;
+  const results = !res ? '' : res.busy ? `<div class="empty glass" style="margin-top:14px"><span class="spin"></span> Planning routes… this checks real timetables and can take a minute or two.</div>`
+    : res.error ? `<div class="empty glass" style="margin-top:14px">${esc(res.error)}</div>`
+    : `<h2 class="sh" id="planRes">Route ideas</h2><div class="list">${res.routes.map((r, i) => routeCard(r, P, `<button class="btn sm" data-puse="${i}">Use this route</button>${saveBtn(i)}`)).join('') || '<p class="mute">No routes came back. Try different regions or a longer ride limit.</p>'}</div>
       <p class="mute small">Route ideas are researched on the web. Check times and seat reservations before you book.</p>`;
   sheet(`<h3>Plan a trip for me</h3><p class="mute" style="margin:-8px 0 12px">A few quick choices, then route ideas where every ride is a train your pass covers.</p>
   <form class="form planner" id="fPlan" autocomplete="off">
@@ -192,8 +228,8 @@ async function suggestRoutes(){ const P = S.plan, t = tripOf();
   if (S.tsheet && S.tsheet.type === 'plan' && mySheetOpen()) { plannerSheet(); setTimeout(() => { const r = $('#planRes'); r && r.scrollIntoView({block:'start', behavior:'smooth'}); }, 60); } }
 async function geo(name, country){ try { const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&name=' + encodeURIComponent(name)); const j = await r.json(); const res = j.results || [];
   const g = res.find(x => country && x.country && x.country.toLowerCase() === country.toLowerCase()) || res[0]; return g ? {lat:g.latitude, lon:g.longitude, country:g.country} : null; } catch (e) { return null; } }
-async function useRoute(i){ const r = S.planRes && S.planRes.routes && S.planRes.routes[i], P = S.plan, cur0 = tripOf(); if (!r) return;
-  const btn = $(`[data-puse="${i}"]`); if (btn) { btn.disabled = true; btn.textContent = 'Creating trip…'; }
+async function useRoute(i, ideaId){ const idea = ideaId ? S.ideas.find(x => x.id === ideaId) : null, r = idea ? idea.route : S.planRes && S.planRes.routes && S.planRes.routes[i], P = idea ? Object.assign(planDefaults(), idea.settings || {}) : S.plan, cur0 = tripOf(); if (!r) return;
+  const btn = $(idea ? `[data-iuse="${ideaId}"]` : `[data-puse="${i}"]`); if (btn) { btn.disabled = true; btn.textContent = 'Creating trip…'; }
   const prefs = {trainOnly:P.trainOnly, pass:P.pass, passCountry:P.passCountry, pace:P.pace, interests:P.interests, regions:P.where === 'region' ? P.regions : [], start:P.where === 'city' ? P.start : ''};
   let tid = null; const geos = await Promise.all(r.stops.map(s => geo(s.place, s.country)));
   const ok = await w(async () => {
@@ -219,7 +255,7 @@ function tripsView(){
     nt.innerHTML = `<h2>Next trip <button class="lk" data-psub="trips">Plan</button></h2><button class="item glass" data-psub="trips" data-tripsel="${esc(up.id)}">${micon('train')}<span class="grow"><span class="ttl">${esc(up.title)}</span><br><span class="mute small">${esc(n > 0 ? n + (n === 1 ? ' day to go' : ' days to go') : 'Happening now')} · ${esc(st.map(s => s.place).join(' → ') || 'No stops yet')}</span></span></button>`; } }
   const box = $('#tripsBox'); if (!box) return;
   const trip = tripOf();
-  if (!trip) { box.innerHTML = `<div class="empty glass"><p style="margin:0 0 12px">Plan a family trip together: stops, train times, where to stay and what to do.</p><div class="acts" style="justify-content:center"><button class="btn" data-tp="planner">Plan it for me</button><button class="btn ghost" data-tp="newTrip">Start from scratch</button></div></div>`; return; }
+  if (!trip) { box.innerHTML = `<div class="empty glass"><p style="margin:0 0 12px">Plan a family trip together: stops, train times, where to stay and what to do.</p><div class="acts" style="justify-content:center"><button class="btn" data-tp="planner">Plan it for me</button><button class="btn ghost" data-tp="newTrip">Start from scratch</button></div></div>` + ideasCard(); return; }
   if (S.tripId !== trip.id) { S.tripId = trip.id; store.set('hjem.trip', trip.id); }
   const sd = stopDates(trip), used = passUsed(trip), pct = trip.pass_days ? Math.min(100, Math.round(used / trip.pass_days * 100)) : 0, over = used > trip.pass_days;
   const chips = S.trips.length > 1 ? `<div class="chips" style="margin-bottom:12px">${S.trips.map(t => `<button class="chip ${t.id === trip.id ? 'on' : ''}" data-tripsel="${esc(t.id)}">${esc(t.title)}</button>`).join('')}<button class="chip" data-tp="newTrip">+ New</button></div>` : '';
@@ -232,6 +268,7 @@ function tripsView(){
     ${over ? '<p class="small bad" style="margin:6px 0 0">More travel days planned than your pass has. Pay for a short hop instead, or drop one.</p>' : ''}</div>` : ''}
     <p class="mute small" style="margin:10px 0 0">${pr.trainOnly ? '<b>Train only</b> · ' : ''}${pr.pass ? esc(PASSES[pr.pass] || '') + (pr.pass === 'one' && pr.passCountry ? ' (' + esc(pr.passCountry) + ')' : '') + ' · ' : ''}Longest ride ${esc(durTxt(trip.max_ride_min))}${trip.kids ? ' · Travelling with ' + esc(trip.kids) : ''}</p>
     <div class="acts" style="margin-bottom:0"><button class="btn ghost sm" data-tp="planner">Get route ideas</button>${S.trips.length < 2 ? '<button class="btn ghost sm" data-tp="newTrip">New trip</button>' : ''}</div></div>`;
+  h += ideasCard();
   h += costsCard(trip);
   h += '<ol class="tl">' + sd.map(x => { const s = x.s, it = itemsAt(s.id), hot = it.filter(i => i.kind === 'hotel'), booked = hot.find(i => i.status === 'booked'), todo = it.filter(i => i.kind !== 'hotel');
     const from = x.prev ? x.prev.place : (s.leg_from || 'Home'), flags = legFlags(x, trip);
@@ -391,6 +428,11 @@ document.addEventListener('click', async e => { const t = e.target.closest('butt
     await w(() => q(sb.from('trip_stops').update({nights:n}).eq('id', s.id))); return; }
   if (D.tfind) return tripFind(D.tfind);
   if (D.puse !== undefined) return useRoute(+D.puse);
+  if (D.psave !== undefined) return saveIdea(+D.psave);
+  if (D.idea) return ideaSheet(D.idea);
+  if (D.ilike) return likeIdea(D.ilike);
+  if (D.iuse) return useRoute(null, D.iuse);
+  if (D.idel) { const x = S.ideas.find(i => i.id === D.idel); if (x && confirm('Remove the idea “' + x.title + '” for everyone?') && await w(() => q(sb.from('trip_ideas').delete().eq('id', x.id)), 'Idea removed')) { S.ideas = S.ideas.filter(i => i.id !== x.id); closeSheet(); schedule(); } return; }
   if (D.tcur) { store.set('hjem.cur', D.tcur); schedule(); return; }
   if (D.tbud) { const b = S.budgets.find(x => x.id === D.tbud); if (b) { S.bdraft = {id:b.id, name:b.name, items:JSON.parse(JSON.stringify(b.items || []))}; budgetSheet(); } return; }
   if (D.bdel !== undefined) { S.bdraft.items.splice(+D.bdel, 1); budgetSheet(); return; }
@@ -431,7 +473,7 @@ document.addEventListener('click', async e => { const t = e.target.closest('butt
 function boot(){ const s = session(), gate = $('#gate');
   if (!s || !s.access_token || !gate || !gate.hidden) { setTimeout(boot, 600); return; }
   started = true; loadAll();
-  const ch = sb.channel('hjem-trips'); ['trips', 'trip_stops', 'trip_items', 'trip_budgets'].forEach(t => ch.on('postgres_changes', {event:'*', schema:'public', table:t}, () => { clearTimeout(boot['t' + t]); boot['t' + t] = setTimeout(() => load(t), 250); }));
+  const ch = sb.channel('hjem-trips'); ['trips', 'trip_stops', 'trip_items', 'trip_budgets', 'trip_ideas'].forEach(t => ch.on('postgres_changes', {event:'*', schema:'public', table:t}, () => { clearTimeout(boot['t' + t]); boot['t' + t] = setTimeout(() => load(t), 250); }));
   ch.subscribe();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAll(); });
   window.addEventListener('hashchange', schedule); }

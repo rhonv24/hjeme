@@ -90,6 +90,30 @@ const alertName = (a, all) => ((all ? ALERTS_D : ALERTS_T).find(x => x[0] === a)
 /* ---------- Supabase ---------- */
 if (!C.supabaseUrl || /YOUR-/.test(C.supabaseUrl) || !window.supabase) { gate('setup'); return; }
 const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:false}});
+/* ---------- tidy links: pasted links show as a small card with the page title instead of a long address ---------- */
+const URLRX = /https?:\/\/[^\s<>"']+/gi, PV = {};
+const trimUrl = u => u.replace(/[).,!?:;'"]+$/, '');
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return 'link'; } };
+const urlsIn = t => [...new Set((String(t || '').match(URLRX) || []).map(trimUrl))];
+const stripUrls = t => String(t || '').replace(URLRX, ' ').replace(/[ \t]{2,}/g, ' ').trim();
+const LICO = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+let pvQ = [], pvT = 0;
+function pvWant(urls){ const need = urls.filter(u => !PV[u]); if (!need.length) return; need.forEach(u => { PV[u] = {busy:true, site:hostOf(u)}; }); pvQ.push(...need);
+  clearTimeout(pvT); pvT = setTimeout(async function run(){ const list = pvQ.splice(0, 8); if (!list.length) return;
+    try { const {data, error} = await sb.functions.invoke('preview', {body:{urls:list}}); if (error) throw error; (data && data.previews || []).forEach(p => { PV[p.url] = {title:p.title, site:p.site || hostOf(p.url), image:p.image}; }); }
+    catch (e) { console.warn('preview', e); }
+    list.forEach(u => { if (PV[u] && PV[u].busy) PV[u] = {site:hostOf(u)}; }); schedule(); if (pvQ.length) pvT = setTimeout(run, 50); }, 120); }
+const pvTitle = u => (PV[u] && PV[u].title) || '';
+function linkCard(u){ const p = PV[u] || {site:hostOf(u)}; pvWant([u]);
+  return `<a class="lcard" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="lico">${LICO}</span>`}<span class="lt"><b>${esc(p.title || hostOf(u))}</b><span>${esc(p.site || hostOf(u))} · Open ↗</span></span></a>`; }
+const linkChip = u => `<span class="lchip">${LICO}<span>${esc((PV[u] && PV[u].site) || hostOf(u))}</span></span>`;
+// A dinner's name without the address; a dinner that is only a link borrows the page title
+const mealUrl = m => m.link || urlsIn(m.title)[0] || null;
+function mealName(m){ const t = stripUrls(m.title), u = mealUrl(m); if (t || !u) return t || m.title; pvWant([u]); return pvTitle(u) || 'Recipe from ' + hostOf(u); }
+// For short one-line text (reminders, list items): the address is swapped for a small link tag
+function tidyText(t){ const us = urlsIn(t); if (!us.length) return esc(t); pvWant(us); const rest = stripUrls(t); return (rest ? esc(rest) + ' ' : '') + us.map(linkChip).join(' '); }
+// For notes and messages: the text, then a card per link
+function richText(t, cls){ const us = urlsIn(t).slice(0, 3), rest = stripUrls(t); return (rest ? `<div class="${cls || ''}">${esc(rest).replace(/\n/g, '<br>')}</div>` : '') + us.map(linkCard).join(''); }
 const q = async p => { const {data, error} = await p; if (error) throw error; return data; };
 
 /* ---------- several people on one device (shared iPad) ----------
@@ -133,7 +157,7 @@ const T = {
   event_invites: async () => { S.invites = await q(sb.from('event_invites').select('event_id,user_id,status,invited_by')); },
   story_comments: async () => { const ids = S.stories.map(s => s.id); S.cmsBy = {}; if (!ids.length) return;
     (await q(sb.from('story_comments').select('*').in('story_id', ids).order('created_at'))).forEach(c => { (S.cmsBy[c.story_id] ||= []).push({id:c.id, text:c.body, by:c.created_by}); }); },
-  meals: async () => { S.meals = (await q(sb.from('meals').select('*').order('day', {ascending:false}).limit(60))).map(m => ({id:m.id, title:m.title, minutes:m.minutes, day:m.day, recipe:m.recipe || null, by:m.created_by})); },
+  meals: async () => { S.meals = (await q(sb.from('meals').select('*').order('day', {ascending:false}).limit(60))).map(m => ({id:m.id, title:m.title, minutes:m.minutes, day:m.day, recipe:m.recipe || null, link:m.link || null, by:m.created_by})); },
   shopping_lists: async () => { S.lists = (await q(sb.from('shopping_lists').select('id,title,assigned_to,due_day,created_by,created_at,updated_at').order('created_at', {ascending:false}).limit(100)))
     .map(l => ({id:l.id, title:l.title, to:l.assigned_to, due:l.due_day, by:l.created_by, at:Date.parse(l.created_at), upd:Date.parse(l.updated_at)})); },
   shopping_items: async () => { S.items = (await q(sb.from('shopping_items').select('*').order('created_at').limit(2000)))
@@ -249,7 +273,7 @@ function stories(){ const gs = groups();
 
 function evRow(e, showDay){ const t = e.allDay ? 'All day' : hm(e.start); const end = !e.allDay && e.end ? hm(e.end) : '';
   return `<button class="item glass" data-ev="${esc(e.id)}"><span class="time">${esc(t)}${showDay ? `<small>${esc(fmtD(e.day, {weekday:'short', day:'numeric'}))}</small>` : end ? `<small>${esc(end)}</small>` : ''}</span><span class="grow"><span class="ttl">${esc(e.title)}</span>${e.repeat ? ` <span class="ico" title="${esc(REPN[e.repeat])}" aria-label="${esc(REPN[e.repeat])}">${ICO.rep}</span>` : ''}${e.alert1 !== null && e.alert1 !== undefined ? ` <span class="ico" aria-label="Has alert">${ICO.bell}</span>` : ''}${e.note ? `<br><span class="mute small">${esc(e.note)}</span>` : ''}</span>${invitesFor(e.id).some(x => x.user_id === S.meId && x.status === 'going') ? '<span class="tag st-going">Going</span>' : invitesFor(e.id).length ? `<span class="tag">${invitesFor(e.id).length + 1} people</span>` : ''}${e.source === 'ios' ? '<span class="tag">iPhone</span>' : ''}</button>`; }
-function remRow(r){ return `<div class="item glass ${r.done ? 'done' : ''}"><button class="chk ${r.done ? 'done' : ''}" data-rem="${esc(r.id)}" aria-label="Mark done"></button><span class="grow"><span class="ttl">${esc(r.text)}</span><br><span class="mute small">${esc(r.due ? fmtD(r.day) + ' · ' + hm(r.due) : 'No time set')}${r.by && r.by !== S.meId ? ' · from ' + esc(first(r.by)) : ''}</span></span><button class="x" data-delrem="${esc(r.id)}" aria-label="Delete">&#x2715;</button></div>`; }
+function remRow(r){ return `<div class="item glass ${r.done ? 'done' : ''}"><button class="chk ${r.done ? 'done' : ''}" data-rem="${esc(r.id)}" aria-label="Mark done"></button><span class="grow"><span class="ttl">${tidyText(r.text)}</span><br><span class="mute small">${esc(r.due ? fmtD(r.day) + ' · ' + hm(r.due) : 'No time set')}${r.by && r.by !== S.meId ? ' · from ' + esc(first(r.by)) : ''}</span></span><button class="x" data-delrem="${esc(r.id)}" aria-label="Delete">&#x2715;</button></div>`; }
 const ICO = {rep:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>',
   cal:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg>',
   dl:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
@@ -268,7 +292,7 @@ function today(){ const wx = S.weather;
   const open = S.rem.filter(r => !r.done).slice(0, 4);
   $('#remToday').innerHTML = open.length ? open.map(remRow).join('') : `<div class="empty glass">All clear — no open reminders.</div>`;
   const m = S.meals.find(x => x.day === now);
-  $('#tonight').innerHTML = m ? `<div class="item glass"><span class="time">${fork}</span><span class="grow"><span class="ttl" style="font-size:18px">${esc(m.title)}</span>${m.minutes ? `<br><span class="mute small">${esc(m.minutes)} min</span>` : ''}</span></div>`
+  $('#tonight').innerHTML = m ? `<div class="item glass"><span class="time">${fork}</span><span class="grow"><span class="ttl" style="font-size:18px">${esc(mealName(m))}</span>${m.minutes ? `<br><span class="mute small">${esc(m.minutes)} min</span>` : ''}${mealUrl(m) ? linkCard(mealUrl(m)) : ''}</span></div>`
     : `<div class="empty glass">Nothing planned yet. <button class="lk" data-go="dinner">Get ideas</button></div>`;
   const mine = myLists(); $('#myShop').hidden = !mine.length; $('#myLists').innerHTML = mine.map(listRow).join(''); }
 
@@ -287,12 +311,14 @@ function chat(){ let h = '', lastD = ''; const ms = S.msgs;
   if (!ms.length) h = `<div class="empty glass">Say hei to the family — messages show here for everyone.</div>`;
   ms.forEach((m, i) => { const d = dkey(m.at); if (d !== lastD) { h += `<div class="dsep">${esc(d === tkey() ? 'Today' : fmtD(d, {weekday:'long', day:'numeric', month:'short'}))}</div>`; lastD = d; }
     const me = m.by === S.meId, prev = ms[i - 1], cont = prev && prev.by === m.by && m.at - prev.at < 300000 && dkey(prev.at) === d;
-    h += `<div class="msg ${me ? 'me' : ''}" style="${cont ? '' : 'margin-top:6px'}">${me ? '' : (cont ? '<span style="width:30px;flex:none"></span>' : avi(m.by, 30))}<div>${!me && !cont ? `<div class="who">${esc(first(m.by))}</div>` : ''}${m.recipe ? recipeBub(m, i) : `<div class="bub">${esc(m.text)}</div>`}</div><span class="tm">${esc(new Date(m.at).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'}))}</span></div>`; });
+    h += `<div class="msg ${me ? 'me' : ''}" style="${cont ? '' : 'margin-top:6px'}">${me ? '' : (cont ? '<span style="width:30px;flex:none"></span>' : avi(m.by, 30))}<div>${!me && !cont ? `<div class="who">${esc(first(m.by))}</div>` : ''}${m.recipe ? recipeBub(m, i) : msgBub(m)}</div><span class="tm">${esc(new Date(m.at).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'}))}</span></div>`; });
   const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 120; $('#chat').innerHTML = h;
   if (S.tab === 'chat') { if (atEnd || (chat.n !== ms.length && ms.length && ms[ms.length - 1].by === S.meId)) scrollTo(0, document.body.scrollHeight); markRead(); }
   chat.n = ms.length;
   const unread = ms.filter(m => m.at > lastRead && m.by !== S.meId).length; const b = $('#badge'); b.hidden = !unread || S.tab === 'chat'; b.textContent = unread > 9 ? '9+' : unread;
   const pb = $('#pbadge'), pn = myPending().length; pb.hidden = !pn; pb.textContent = pn; }
+function msgBub(m){ const us = urlsIn(m.text); if (!us.length) return `<div class="bub">${esc(m.text)}</div>`;
+  const rest = stripUrls(m.text); return `<div class="bub${rest ? '' : ' lonly'}">${rest ? `<div>${esc(rest)}</div>` : ''}${us.slice(0, 3).map(linkCard).join('')}</div>`; }
 function recipeBub(m, i){ const r = m.recipe; return `<button class="bub rcp" data-rmsg="${i}"><span class="rk">Recipe</span><b>${esc(r.title)}</b><span class="small">${esc(r.minutes || '')} min${r.why ? ' · ' + esc(r.why) : ''}</span><span class="rl">See recipe</span></button>`; }
 function recipeText(d){ const NL = String.fromCharCode(10); return d.title + ' (' + d.minutes + ' min)' + NL + NL + 'Ingredients:' + NL + (d.ingredients || []).map(x => '• ' + x).join(NL) + NL + NL + 'Steps:' + NL + (d.steps || []).map((x, i) => (i + 1) + '. ' + x).join(NL); }
 function recipeSheet(d){ sheet(`<h3>${esc(d.title)}</h3><p class="mute" style="margin:-6px 0 12px">${esc(d.minutes)} min${d.why ? ' · ' + esc(d.why) : ''}</p>
@@ -303,7 +329,7 @@ function recipeSheet(d){ sheet(`<h3>${esc(d.title)}</h3><p class="mute" style="m
   $('#rsShop', b).onclick = () => toListSheet(d.ingredients || [], d.title);
   $('#rsShare', b).onclick = () => shareOut(d); }); }
 const recipeOf = d => d && d.ingredients ? {title:d.title, minutes:d.minutes, why:d.why || '', ingredients:(d.ingredients || []).slice(0, 15).map(String), steps:(d.steps || []).slice(0, 10).map(String)} : null;
-async function planMeal(d, day, quiet){ const ok = await w(() => q(sb.from('meals').upsert({day, title:d.title, minutes:d.minutes || null, recipe:recipeOf(d)}, {onConflict:'day'})), quiet ? '' : 'Planned for ' + (day === tkey() ? 'tonight' : fmtD(day, {weekday:'long'}))); if (ok) load('meals'); return ok; }
+async function planMeal(d, day, quiet){ const ok = await w(() => q(sb.from('meals').upsert({day, title:d.title, minutes:d.minutes || null, recipe:recipeOf(d), link:d.link || null}, {onConflict:'day'})), quiet ? '' : 'Planned for ' + (day === tkey() ? 'tonight' : fmtD(day, {weekday:'long'}))); if (ok) load('meals'); return ok; }
 async function sendRecipe(d){ const recipe = {title:d.title, minutes:d.minutes, why:d.why, ingredients:(d.ingredients || []).slice(0, 15), steps:(d.steps || []).slice(0, 10)};
   if (await w(() => q(sb.from('messages').insert({body:'Recipe: ' + d.title, recipe})), 'Sent to the family chat')) load('messages'); }
 async function shareOut(d){ const text = recipeText(d); try { if (navigator.share) { await navigator.share({title:d.title, text}); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -321,7 +347,7 @@ function food(){ dinner(); shop(); lunch();
   const n = myLists().length, c = $('#shopCnt'), fb = $('#fbadge'); c.hidden = fb.hidden = !n; c.textContent = fb.textContent = n; }
 function dinner(){ let h = '';
   for (const k of weekDays()) { const m = S.meals.find(x => x.day === k);
-    h += `<div class="item glass"><button class="mealbtn" data-meal="${k}"><span style="display:flex;gap:12px;align-items:center"><span class="time" style="min-width:64px;font-size:16px">${esc(k === tkey() ? 'Tonight' : fmtD(k, {weekday:'short'}))}<small>${esc(fmtD(k, {day:'numeric', month:'short'}))}</small></span><span class="grow">${m ? `<span class="ttl">${esc(m.title)}</span>${m.recipe ? '<br><span class="mute small">Recipe · tap for ingredients</span>' : ''}` : '<span class="mute">Nothing planned — tap to add</span>'}</span></span></button>${m ? `<button class="x" data-delmeal="${esc(m.id)}" aria-label="Remove ${esc(m.title)}">&#x2715;</button>` : ''}</div>`; }
+    h += `<div class="item glass"><button class="mealbtn" data-meal="${k}"><span style="display:flex;gap:12px;align-items:center"><span class="time" style="min-width:64px;font-size:16px">${esc(k === tkey() ? 'Tonight' : fmtD(k, {weekday:'short'}))}<small>${esc(fmtD(k, {day:'numeric', month:'short'}))}</small></span><span class="grow">${m ? `<span class="ttl">${esc(mealName(m))}</span>${m.recipe ? '<br><span class="mute small">Recipe · tap for ingredients</span>' : mealUrl(m) ? '<br>' + linkChip(mealUrl(m)) : ''}` : '<span class="mute">Nothing planned — tap to add</span>'}</span></span></button>${m ? `<button class="x" data-delmeal="${esc(m.id)}" aria-label="Remove ${esc(mealName(m))}">&#x2715;</button>` : ''}</div>`; }
   $('#week').innerHTML = h; $('#prefs').innerHTML = PREFS.map(p => `<button class="chip ${S.prefs.has(p) ? 'on' : ''}" data-pref="${esc(p)}">${esc(p)}</button>`).join('');
   const empty = weekDays().filter(k => !S.meals.some(m => m.day === k)).length, fb = $('#fillBtn');
   fb.hidden = !empty; fb.disabled = S.fillBusy; fb.innerHTML = S.fillBusy ? '<span class="spin"></span> Planning…' : `Fill ${empty === 1 ? 'the empty day' : 'the ' + empty + ' empty days'} with ideas`;
@@ -331,10 +357,21 @@ function dinner(){ let h = '';
     <div class="row2"><select id="ds${i}" aria-label="Day">${dayOpts(tkey())}</select><button class="btn sm" data-plan="${i}">Plan it</button></div></div>`).join(''); }
 function mealSheet(day){ const m = S.meals.find(x => x.day === day);
   if (m && m.recipe) { recipeSheet(m.recipe); return; }
-  sheet(`<h3>${esc(dayName(day))}</h3>${m ? `<p class="ttl" style="margin:-6px 0 12px">${esc(m.title)}</p>` : ''}
-  <form class="form" id="fMeal"><label>${m ? 'Change dinner to' : 'What’s for dinner?'}<input name="t" required maxlength="120" placeholder="e.g. Taco" value=""></label><button class="btn">${m ? 'Save' : 'Plan it'}</button></form>
+  sheet(`<h3>${esc(dayName(day))}</h3>${m ? `<p class="ttl" style="margin:-6px 0 ${mealUrl(m) ? '8' : '12'}px">${esc(mealName(m))}</p>${mealUrl(m) ? `<div style="margin:0 0 14px">${linkCard(mealUrl(m))}</div>` : ''}` : ''}
+  <form class="form" id="fMeal"><label>${m ? 'Change dinner to' : 'What’s for dinner?'}<input name="t" maxlength="120" placeholder="e.g. Taco" value="${m ? esc(stripUrls(m.title)) : ''}"></label>
+  <label>Recipe link <span class="mute small">(optional)</span><input name="l" type="url" inputmode="url" maxlength="1000" placeholder="Paste a link to the recipe" value="${m && mealUrl(m) ? esc(mealUrl(m)) : ''}"></label>
+  <button class="btn">${m ? 'Save' : 'Plan it'}</button></form>
   <div class="row2" style="margin-top:10px"><button class="btn ghost" data-act="ideasFor">Get ideas instead</button></div>`, b => {
-    $('#fMeal', b).onsubmit = async e => { e.preventDefault(); const t = new FormData(e.target).get('t').trim(); if (t && await planMeal({title:t}, day)) closeSheet(); }; }); }
+    $('#fMeal', b).onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target), btn = e.target.querySelector('.btn');
+      let t = String(f.get('t') || '').trim(), l = trimUrl(String(f.get('l') || '').trim());
+      const inT = urlsIn(t); if (inT.length) { if (!l) l = inT[0]; t = stripUrls(t); } // a link pasted into the name goes to the link field
+      if (l && !/^https?:\/\//i.test(l)) l = 'https://' + l;
+      if (!t && !l) { toast('Add a dinner or paste a recipe link'); return; }
+      if (!t && l) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Getting the recipe name…';
+        try { const {data} = await Promise.race([sb.functions.invoke('preview', {body:{urls:[l]}}), new Promise((_, rj) => setTimeout(() => rj(new Error('slow')), 8000))]);
+          const p = data && data.previews && data.previews[0]; if (p) PV[l] = {title:p.title, site:p.site, image:p.image}; t = p && p.title ? p.title.replace(/\s*[|–—-]\s*[^|–—-]{2,40}$/, '').slice(0, 120) : ''; } catch (err) { /* fall back to the site name */ }
+        t = t || 'Recipe from ' + hostOf(l); btn.disabled = false; }
+      if (await planMeal({title:t.slice(0, 120), link:l || null}, day)) closeSheet(); }; }); }
 async function fillWeek(){ if (S.fillBusy) return; const empty = weekDays().filter(k => !S.meals.some(m => m.day === k)); if (!empty.length) return;
   S.fillBusy = true; schedule();
   try { const {data, error} = await sb.functions.invoke('dinner', {body:{mode:'week', n:empty.length, prefs:[...S.prefs], have:$('#have').value.trim().slice(0, 160), recent:S.meals.slice(0, 14).map(m => m.title)}});
@@ -528,7 +565,7 @@ function evDetail(id){ const e = S.events.find(x => x.id === id); if (!e) return
   sheet(`<h3>${esc(e.title)}</h3><p class="ttl" style="margin:0 0 6px">${esc(fmtD(nx ? nx.day : e.day, {weekday:'long', day:'numeric', month:'long'}))} · ${esc(e.allDay ? 'All day' : hm(e.start) + (e.end ? '–' + hm(e.end) : ''))}${nx ? ' <span class="mute small">(next)</span>' : ''}</p>
   ${e.repeat ? `<p class="mute" style="margin:0 0 4px">${ICO.rep} ${esc(REPN[e.repeat])} since ${esc(fmtD(e.day, {day:'numeric', month:'short', year:'numeric'}))}${e.until ? ', until ' + esc(fmtD(e.until, {day:'numeric', month:'short', year:'numeric'})) : ''}</p>` : ''}
   ${al.length ? `<p class="mute" style="margin:0 0 4px">${ICO.bell} ${esc(al.map(a => alertName(a, e.allDay)).join(' and '))}</p>` : ''}
-  ${e.note ? `<p class="mute">${esc(e.note)}</p>` : ''}<p class="mute small">${e.source === 'ios' ? 'Synced from the iPhone calendar' : 'Added by ' + esc(e.by === S.meId ? 'you' : first(e.by))}</p>
+  ${e.note ? `<div class="mute evnote">${richText(e.note)}</div>` : ''}<p class="mute small">${e.source === 'ios' ? 'Synced from the iPhone calendar' : 'Added by ' + esc(e.by === S.meId ? 'you' : first(e.by))}</p>
   ${(() => { const iv = invitesFor(e.id), mine = iv.find(x => x.user_id === S.meId); const uninv = others().filter(id => !iv.some(x => x.user_id === id) && id !== e.by);
     return (iv.length ? `<h2 style="margin:16px 0 8px">Invited</h2><div class="list">${iv.map(x => `<div class="item glass">${avi(x.user_id, 30)}<span class="grow">${esc(x.user_id === S.meId ? 'You' : nm(x.user_id))}</span><span class="tag st-${esc(x.status)}">${esc(ST[x.status] || x.status)}</span></div>`).join('')}</div>` : '')
     + (mine ? `<div class="acts"><button class="btn ${mine.status === 'going' ? '' : 'ghost'}" data-rsvp="${esc(e.id)}|going">Going</button><button class="btn ${mine.status === 'no' ? '' : 'ghost'}" data-rsvp="${esc(e.id)}|no">Can’t make it</button></div>` : '')
@@ -573,9 +610,15 @@ async function inviteLink(){
   try { if (navigator.share) { await navigator.share({title:'Join us on Hjem', text, url}); toast('Invite ready'); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text + ' ' + url); toast('Invite link copied — paste it in a message'); }
   catch (e) { sheet(`<h3>Invite link</h3><p class="mute">Copy this link and send it:</p><input class="field" readonly value="${esc(url)}" onfocus="this.select()">`); } }
-async function settings(focus){ const me = S.ps[S.meId] || {}; const mode = store.get('hjem.mode', 'auto'), acc = store.get('hjem.accent', 'teal'); const ps = await pushState();
-  const pushUI = {on:`<p class="mute small">On for this phone. You’ll hear about new messages, snaps, comments, likes, invitations and reminders.</p><button class="btn ghost" id="pOff">Turn off on this phone</button>`,
-    off:`<p class="mute small">Get a notification for new messages, snaps, comments, likes, invitations and reminders.</p><button class="btn" id="pOn">Turn on notifications</button>`,
+const NCATS = [['chat', 'Messages'], ['dinner', 'Dinner plans'], ['plans', 'Calendar, reminders & invites'], ['trips', 'Trips & route ideas'], ['shopping', 'Shopping lists'], ['snaps', 'New snaps'], ['social', 'Likes & comments on your snaps']];
+async function loadNprefs(){ try { const r = await q(sb.from('notify_prefs').select('off').eq('user_id', S.meId).maybeSingle()); S.noff = new Set((r && r.off) || []); } catch (e) { S.noff = S.noff || new Set(); } }
+async function setNcat(k, on){ const off = new Set(S.noff || []); on ? off.delete(k) : off.add(k); S.noff = off;
+  if (await w(() => q(sb.from('notify_prefs').upsert({user_id:S.meId, off:[...off], updated_at:new Date().toISOString()})))) toast(on ? 'You’ll be notified' : 'Turned off'); }
+async function settings(focus){ const me = S.ps[S.meId] || {}; const mode = store.get('hjem.mode', 'auto'), acc = store.get('hjem.accent', 'teal'); const ps = await pushState(); if (ps === 'on' && !S.noff) await loadNprefs();
+  const pushUI = {on:`<p class="mute small">On for this phone. Choose what you hear about. Reminders and event alerts you set always come through.</p>
+    <div class="nlist">${NCATS.map(([k, l]) => `<label class="row switch"><input type="checkbox" data-ncat="${k}" ${S.noff && S.noff.has(k) ? '' : 'checked'}> ${esc(l)}</label>`).join('')}</div>
+    <button class="btn ghost" id="pOff">Turn off on this phone</button>`,
+    off:`<p class="mute small">Get a notification when the family sends a message, plans dinner, adds or changes an event or trip, or shares a snap.</p><button class="btn" id="pOn">Turn on notifications</button>`,
     denied:`<p class="mute small">Notifications are blocked for Hjem. Allow them in iPhone Settings → Notifications → Hjem, then come back here.</p>`,
     homescreen:`<p class="mute small">On iPhone, notifications work once Hjem is on your home screen: in Safari tap Share → Add to Home Screen, then open Hjem from the icon and turn them on here.</p>`,
     unsupported:`<p class="mute small">This browser can’t show notifications from Hjem.</p>`}[ps];
@@ -598,6 +641,7 @@ async function settings(focus){ const me = S.ps[S.meId] || {}; const mode = stor
   b.querySelectorAll('[data-mode]').forEach(x => x.onclick = () => { store.set('hjem.mode', x.dataset.mode); applyLook(); settings(); });
   b.querySelectorAll('[data-accent]').forEach(x => x.onclick = () => { store.set('hjem.accent', x.dataset.accent); applyLook(); settings(); });
   $('#pOn', b) && ($('#pOn', b).onclick = pushOn); $('#pOff', b) && ($('#pOff', b).onclick = pushOff);
+  b.querySelectorAll('[data-ncat]').forEach(x => x.onchange = () => setNcat(x.dataset.ncat, x.checked));
   $('#invB', b).onclick = inviteLink;
   $('#fMe', b).onsubmit = async e => { e.preventDefault(); const n = new FormData(e.target).get('n').trim(); if (await w(() => q(sb.from('profiles').update({name:n}).eq('id', S.meId)), 'Name saved')) load('profiles'); };
   $('#fFam', b).onsubmit = async e => { e.preventDefault(); const em = new FormData(e.target).get('e').trim().toLowerCase();
